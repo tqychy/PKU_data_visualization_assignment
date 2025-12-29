@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>博物馆数据可视化（条形图 + 双指标离群值散点图）</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #f7f9fc; }
+    .container { max-width: 1400px; margin: 0 auto; }
+    .controls {
+      margin-bottom: 20px;
+      padding: 15px;
+      background: white;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+    .mode-switch { font-size: 16px; }
+    .charts { display: flex; flex-wrap: wrap; gap: 20px; }
+    .chart-container {
+      background: white;
+      padding: 15px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      flex: 1;
+      min-width: 600px;
+    }
+    #mainChart { width: 100%; height: 800px; }
+    #radarChart { width: 100%; height: 500px; }
+    h2 { margin-top: 0; }
+    #status { color: #666; font-size: 14px; }
+    .hint {
+      color: #555;
+      font-size: 14px;
+      flex: 1;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>博物馆数据可视化</h1>
+
+    <div class="controls">
+      <div class="mode-switch">
+        <label><input type="radio" name="viewMode" value="bar" checked> 排名条形图</label>
+        &nbsp;&nbsp;&nbsp;&nbsp;
+        <label><input type="radio" name="viewMode" value="scatter"> 离群值散点图</label>
+      </div>
+
+      <div class="hint">
+        <strong>操作提示：</strong>
+        点击图例选择指标 — 
+        条形图模式：多选显示，最后点击决定排序 — 
+        散点图模式：请选择两个指标（自动取最后点击的两个），红/蓝点表示两种反向离群
+      </div>
+
+      <div id="status">加载数据中...</div>
+    </div>
+
+    <div class="charts">
+      <div class="chart-container">
+        <h2 id="mainChartTitle">各指标排名（横向条形图，支持多指标显示 + 平移滚动）</h2>
+        <div id="mainChart"></div>
+      </div>
+      <div class="chart-container">
+        <h2>选中博物馆 — 各指标分位数雷达图（点击查看）</h2>
+        <div id="radarChart"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let rawData = [];           
+    let percentiles = {};       
+    let mainChart = null;
+    let radarChart = null;
+
+    const indicators = [
+      { key: '藏品数（件/套）', name: '藏品数', color: '#5470c6' },
+      { key: '珍贵文物（件/套）', name: '珍贵文物', color: '#91cc75' },
+      { key: '展览（个）', name: '展览', color: '#fac858' },
+      { key: '教育活动（次）', name: '教育活动', color: '#ee6666' },
+      { key: '参观人数（万人次）', name: '参观人数', color: '#73c0de' }
+    ];
+
+    let selectedIndicators = [indicators[4]]; // 默认选中“参观人数”
+    let currentMode = 'bar'; // 'bar' 或 'scatter'
+
+    const radarIndicator = indicators.map(ind => ({
+      name: ind.name,
+      max: 100
+    }));
+
+    function loadData() {
+      Papa.parse('./datasets/museums_dedup.csv', {
+        download: true,
+        header: true,
+        dynamicTyping: true,
+        complete: function(results) {
+          rawData = results.data.filter(row =>
+            row['博物馆名称'] &&
+            indicators.every(ind => !isNaN(row[ind.key]))
+          );
+
+          indicators.forEach(ind => {
+            const values = rawData.map(r => r[ind.key]).sort((a, b) => a - b);
+            percentiles[ind.key] = values;
+          });
+
+          document.getElementById('status').textContent = `加载完成，共 ${rawData.length} 条有效数据`;
+          initCharts();
+          setupModeSwitch();
+        },
+        error: function(err) {
+          document.getElementById('status').textContent = '加载失败：' + err;
+          console.error(err);
+        }
+      });
+    }
+
+    function getPercentile(key, value) {
+      const sorted = percentiles[key];
+      if (sorted.length === 0) return 0;
+      let i = 0;
+      while (i < sorted.length && sorted[i] < value) i++;
+      return (i / sorted.length) * 100;
+    }
+
+    function initCharts() {
+      if (!mainChart) {
+        mainChart = echarts.init(document.getElementById('mainChart'));
+      }
+      if (!radarChart) {
+        radarChart = echarts.init(document.getElementById('radarChart'));
+      }
+
+      updateMainChart();
+
+      // 图例选择变化（无论哪种模式都监听，用于更新 selectedIndicators）
+      mainChart.on('legendselectchanged', function(params) {
+        const selectedNames = Object.keys(params.selected).filter(name => params.selected[name]);
+        selectedIndicators = selectedNames.map(name => 
+          indicators.find(ind => ind.name === name)
+        ).filter(Boolean);
+
+        // 防止完全取消选中
+        if (selectedIndicators.length === 0) {
+          selectedIndicators = [indicators[4]];
+          // 重新选中默认
+          mainChart.dispatchAction({
+            type: 'legendSelect',
+            name: indicators[4].name
+          });
+        }
+
+        updateMainChart();
+      });
+    }
+
+    function setupModeSwitch() {
+      document.querySelectorAll('input[name="viewMode"]').forEach(radio => {
+        radio.addEventListener('change', function() {
+          currentMode = this.value;
+          document.getElementById('mainChartTitle').textContent =
+            currentMode === 'bar'
+              ? '各指标排名（横向条形图，支持多指标显示 + 平移滚动）'
+              : '离群值分析散点图（红：A高B低 | 蓝：B高A低）';
+          updateMainChart();
+        });
+      });
+    }
+
+    function updateMainChart() {
+      if (currentMode === 'bar') {
+        updateBarChart();
+      } else {
+        updateOutlierScatter();
+      }
+    }
+
+    // ==================== 条形图模式 ====================
+    function updateBarChart() {
+      const sortInd = selectedIndicators[selectedIndicators.length - 1] || indicators[4];
+      const sortedData = [...rawData].sort((a, b) => b[sortInd.key] - a[sortInd.key]);
+      const names = sortedData.map(d => d['博物馆名称'] || '未知');
+
+      const series = indicators.map(ind => ({
+        name: ind.name,
+        type: 'bar',
+        data: sortedData.map(d => {
+          return selectedIndicators.some(s => s.key === ind.key) ? d[ind.key] : null;
+        }),
+        itemStyle: { color: ind.color },
+        label: {
+          show: selectedIndicators.some(s => s.key === ind.key),
+          position: 'right',
+          formatter: '{c}'
+        }
+      }));
+
+      const option = {
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        legend: {
+          data: indicators.map(ind => ind.name),
+          selected: indicators.reduce((obj, ind) => {
+            obj[ind.name] = selectedIndicators.some(s => s.key === ind.key);
+            return obj;
+          }, {}),
+          top: 10
+        },
+        grid: { left: '140px', right: '100px', top: '80px', bottom: '80px' },
+        dataZoom: [
+          { type: 'slider', yAxisIndex: 0, startValue: 0, endValue: 19, width: 20, right: 20, zoomLock: true, handleSize: 10, showDetail: false },
+          { type: 'inside', yAxisIndex: 0, startValue: 0, endValue: 19, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true }
+        ],
+        yAxis: { type: 'category', data: names, inverse: true, axisLabel: { interval: 0, fontSize: 12 } },
+        xAxis: { type: 'value', name: sortInd.name },
+        series: series
+      };
+
+      mainChart.setOption(option, true);
+
+      mainChart.off('click');
+      mainChart.on('click', function(params) {
+        if (params.dataIndex !== undefined && params.value !== null) {
+          const row = sortedData[params.dataIndex];
+          showRadar(row);
+        }
+      });
+
+      if (sortedData.length > 0) showRadar(sortedData[0]);
+    }
+
+    // ==================== 散点图模式 ====================
+    function updateOutlierScatter() {
+      // 取最后点击的两个指标（若不足两个则提示）
+      if (selectedIndicators.length < 2) {
+        mainChart.setOption({
+          title: { text: '请在图例中选择至少两个指标进行离群值分析', left: 'center', top: 'middle', textStyle: { color: '#999', fontSize: 18 } },
+          backgroundColor: '#fff'
+        }, true);
+        return;
+      }
+
+      const indA = selectedIndicators[selectedIndicators.length - 2];
+      const indB = selectedIndicators[selectedIndicators.length - 1];
+
+      const data = rawData.map(row => {
+        const pA = getPercentile(indA.key, row[indA.key]);
+        const pB = getPercentile(indB.key, row[indB.key]);
+
+        let color = '#bbb';
+        let symbolSize = 6;
+        let group = '';
+
+        if (pA > 75 && pB < 25) {
+          color = '#ee6666';   // A高 B低 → 红色
+          symbolSize = 12;
+          group = 'A高B低';
+        } else if (pB > 75 && pA < 25) {
+          color = '#5470c6';   // B高 A低 → 蓝色
+          symbolSize = 12;
+          group = 'B高A低';
+        }
+
+        return {
+          value: [pB, pA], // X: indB, Y: indA
+          name: row['博物馆名称'],
+          itemStyle: { color },
+          symbolSize,
+          group,
+          row
+        };
+      });
+
+      const count1 = data.filter(d => d.group === 'A高B低').length;
+      const count2 = data.filter(d => d.group === 'B高A低').length;
+
+      const option = {
+        title: {
+          text: `${indA.name}（纵轴） vs ${indB.name}（横轴） 分位数散点图`,
+          subtext: `红色(${count1}个): ${indA.name}高 + ${indB.name}低  蓝色(${count2}个): ${indB.name}高 + ${indA.name}低`,
+          left: 'center',
+          top: 10
+        },
+        tooltip: {
+          trigger: 'item',
+          formatter: params => `${params.data.name}<br/>${indB.name}: ${params.value[0].toFixed(1)}%<br/>${indA.name}: ${params.value[1].toFixed(1)}%`
+        },
+        legend: {
+          data: ['普通博物馆', `${indA.name}高-${indB.name}低`, `${indB.name}高-${indA.name}低`],
+          top: 60
+        },
+        grid: { left: '80px', right: '80px', top: '110px', bottom: '60px' },
+        xAxis: { name: `${indB.name} 分位数 (%)`, type: 'value', min: 0, max: 100 },
+        yAxis: { name: `${indA.name} 分位数 (%)`, type: 'value', min: 0, max: 100 },
+        graphic: [
+          { type: 'rect', shape: { x: 0, y: 75, width: 25, height: 25 }, style: { fill: 'rgba(238,102,102,0.2)' } },
+          { type: 'rect', shape: { x: 75, y: 0, width: 25, height: 25 }, style: { fill: 'rgba(84,112,198,0.2)' } },
+          { type: 'text', left: 5, top: 70, style: { text: 'A高B低', fill: '#ee6666', fontSize: 13 } },
+          { type: 'text', left: 80, top: 5, style: { text: 'B高A低', fill: '#5470c6', fontSize: 13 } }
+        ],
+        series: [
+          { name: '普通博物馆', type: 'scatter', data: data.filter(d => d.group === ''), itemStyle: { color: '#bbb' } },
+          { name: `${indA.name}高-${indB.name}低`, type: 'scatter', data: data.filter(d => d.group === 'A高B低'), itemStyle: { color: '#ee6666' }, symbolSize: 12 },
+          { name: `${indB.name}高-${indA.name}低`, type: 'scatter', data: data.filter(d => d.group === 'B高A低'), itemStyle: { color: '#5470c6' }, symbolSize: 12 }
+        ]
+      };
+
+      mainChart.setOption(option, true);
+
+      mainChart.off('click');
+      mainChart.on('click', function(params) {
+        if (params.data && params.data.row) {
+          showRadar(params.data.row);
+        }
+      });
+
+      const outlier = data.find(d => d.group !== '');
+      if (outlier) {
+        showRadar(outlier.row);
+      } else if (data.length > 0) {
+        showRadar(data[0].row);
+      }
+    }
+
+    // ==================== 雷达图 ====================
+    function showRadar(row) {
+      if (!radarChart) return;
+
+      const values = indicators.map(ind => 
+        Math.round(getPercentile(ind.key, row[ind.key]) * 10) / 10
+      );
+
+      const option = {
+        title: {
+          text: (row['博物馆名称'] || '未知') + ' — 各指标分位数（百分位）',
+          left: 'center'
+        },
+        tooltip: {
+          trigger: 'item',
+          formatter: () => '分位数<br/>' +
+            indicators.map((ind, i) => `${ind.name}: ${values[i]}%`).join('<br/>')
+        },
+        radar: {
+          indicator: radarIndicator,
+          name: { textStyle: { fontSize: 13 } }
+        },
+        series: [{
+          type: 'radar',
+          data: [{ value: values, name: '分位数' }],
+          areaStyle: { opacity: 0.3 },
+          itemStyle: { color: '#5470c6' },
+          lineStyle: { width: 3 }
+        }]
+      };
+
+      radarChart.setOption(option, true);
+    }
+
+    window.onload = loadData;
+  </script>
+</body>
+</html>

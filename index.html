@@ -365,14 +365,8 @@
           top: 10
         },
         grid: { left: '80px', right: '80px', top: '110px', bottom: '60px' },
-        xAxis: { name: `${indB.name} 分位数 (%)`, type: 'value', min: 0, max: 100 },
-        yAxis: { name: `${indA.name} 分位数 (%)`, type: 'value', min: 0, max: 100 },
-        graphic: [
-          { type: 'rect', shape: { x: 0, y: 75, width: 25, height: 25 }, style: { fill: 'rgba(238,102,102,0.2)' } },
-          { type: 'rect', shape: { x: 75, y: 0, width: 25, height: 25 }, style: { fill: 'rgba(84,112,198,0.2)' } },
-          { type: 'text', left: 5, top: 70, style: { text: 'A高B低', fill: '#ee6666', fontSize: 13 } },
-          { type: 'text', left: 80, top: 5, style: { text: 'B高A低', fill: '#5470c6', fontSize: 13 } }
-        ],
+        xAxis: { name: `${indB.name}\n分位数 (%)`, type: 'value', min: 0, max: 100 },
+        yAxis: { name: `${indA.name}\n分位数 (%)`, type: 'value', min: 0, max: 100 },
         series: [
           // 先放 indicators 的空 series（用于 legend 显示），随后放真正的散点系列
           ...indicatorLegendSeries,

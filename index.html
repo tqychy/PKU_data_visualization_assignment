@@ -87,7 +87,11 @@
       { key: '参观人数（万人次）', name: '参观人数', color: '#73c0de' }
     ];
 
-    let selectedIndicators = [indicators[4]]; // 默认选中“参观人数”
+    // 各自独立的选择状态
+    let selectedIndicatorsBar = [indicators[4]]; // 条形图默认选中“参观人数”
+    // 散点图只允许最多两个指标，维护选择顺序（最后两个有效）
+    let selectedIndicatorsScatterOrdered = [indicators[3], indicators[4]]; // 默认两个指标
+
     let currentMode = 'bar'; // 'bar' 或 'scatter'
 
     const radarIndicator = indicators.map(ind => ({
@@ -124,7 +128,7 @@
 
     function getPercentile(key, value) {
       const sorted = percentiles[key];
-      if (sorted.length === 0) return 0;
+      if (!sorted || sorted.length === 0) return 0;
       let i = 0;
       while (i < sorted.length && sorted[i] < value) i++;
       return (i / sorted.length) * 100;
@@ -140,24 +144,46 @@
 
       updateMainChart();
 
-      // 图例选择变化（无论哪种模式都监听，用于更新 selectedIndicators）
+      // 图例选择变化：根据当前模式分别处理，保证两套 legend 状态独立
       mainChart.on('legendselectchanged', function(params) {
-        const selectedNames = Object.keys(params.selected).filter(name => params.selected[name]);
-        selectedIndicators = selectedNames.map(name => 
-          indicators.find(ind => ind.name === name)
-        ).filter(Boolean);
+        // params.name 是刚被点击的图例名，params.selected 是当前所有选中状态映射
+        if (currentMode === 'bar') {
+          const selectedNames = Object.keys(params.selected).filter(name => params.selected[name]);
+          selectedIndicatorsBar = selectedNames.map(name => indicators.find(ind => ind.name === name)).filter(Boolean);
 
-        // 防止完全取消选中
-        if (selectedIndicators.length === 0) {
-          selectedIndicators = [indicators[4]];
-          // 重新选中默认
-          mainChart.dispatchAction({
-            type: 'legendSelect',
-            name: indicators[4].name
-          });
+          if (selectedIndicatorsBar.length === 0) {
+            // 防止完全取消选中，恢复默认
+            selectedIndicatorsBar = [indicators[4]];
+            mainChart.dispatchAction({ type: 'legendSelect', name: indicators[4].name });
+          }
+          updateMainChart();
+        } else {
+          // scatter 模式：维护选择顺序，最多两个
+          const clickedName = params.name;
+          const isNowSelected = params.selected[clickedName];
+
+          // 如果是选中，加入末尾；如果取消，从数组中移除
+          if (isNowSelected) {
+            const ind = indicators.find(i => i.name === clickedName);
+            if (ind) {
+              // 如果已存在则先移除再加入（保证顺序）
+              selectedIndicatorsScatterOrdered = selectedIndicatorsScatterOrdered.filter(x => x.name !== clickedName);
+              selectedIndicatorsScatterOrdered.push(ind);
+            }
+            // 如果超过两个，取消最早的（保持最后两个）
+            if (selectedIndicatorsScatterOrdered.length > 2) {
+              const toRemove = selectedIndicatorsScatterOrdered.shift();
+              // 触发 legend 取消选择以更新图例 UI
+              mainChart.dispatchAction({ type: 'legendUnSelect', name: toRemove.name });
+            }
+          } else {
+            // 取消选择
+            selectedIndicatorsScatterOrdered = selectedIndicatorsScatterOrdered.filter(x => x.name !== clickedName);
+            // 若取消后少于两个，不自动补选（保持用户控制），但 updateOutlierScatter 会提示
+          }
+
+          updateMainChart();
         }
-
-        updateMainChart();
       });
     }
 
@@ -169,6 +195,7 @@
             currentMode === 'bar'
               ? '各指标排名（横向条形图，支持多指标显示 + 平移滚动）'
               : '离群值分析散点图（红：A高B低 | 蓝：B高A低）';
+          // 切换时更新图表（会根据模式设置对应 legend 状态）
           updateMainChart();
         });
       });
@@ -184,7 +211,7 @@
 
     // ==================== 条形图模式 ====================
     function updateBarChart() {
-      const sortInd = selectedIndicators[selectedIndicators.length - 1] || indicators[4];
+      const sortInd = selectedIndicatorsBar[selectedIndicatorsBar.length - 1] || indicators[4];
       const sortedData = [...rawData].sort((a, b) => b[sortInd.key] - a[sortInd.key]);
       const names = sortedData.map(d => d['博物馆名称'] || '未知');
 
@@ -192,11 +219,11 @@
         name: ind.name,
         type: 'bar',
         data: sortedData.map(d => {
-          return selectedIndicators.some(s => s.key === ind.key) ? d[ind.key] : null;
+          return selectedIndicatorsBar.some(s => s.key === ind.key) ? d[ind.key] : null;
         }),
         itemStyle: { color: ind.color },
         label: {
-          show: selectedIndicators.some(s => s.key === ind.key),
+          show: selectedIndicatorsBar.some(s => s.key === ind.key),
           position: 'right',
           formatter: '{c}'
         }
@@ -207,7 +234,7 @@
         legend: {
           data: indicators.map(ind => ind.name),
           selected: indicators.reduce((obj, ind) => {
-            obj[ind.name] = selectedIndicators.some(s => s.key === ind.key);
+            obj[ind.name] = selectedIndicatorsBar.some(s => s.key === ind.key);
             return obj;
           }, {}),
           top: 10
@@ -235,19 +262,54 @@
       if (sortedData.length > 0) showRadar(sortedData[0]);
     }
 
-    // ==================== 散点图模式 ====================
-    function updateOutlierScatter() {
-      // 取最后点击的两个指标（若不足两个则提示）
-      if (selectedIndicators.length < 2) {
-        mainChart.setOption({
-          title: { text: '请在图例中选择至少两个指标进行离群值分析', left: 'center', top: 'middle', textStyle: { color: '#999', fontSize: 18 } },
-          backgroundColor: '#fff'
-        }, true);
+      // ==================== 散点图模式 ====================
+      function updateOutlierScatter() {
+      // 取散点图的最后两个被选中的指标（ordered array）
+      if (selectedIndicatorsScatterOrdered.length < 2) {
+        // 显示与条形图一致的 indicators（状态独立），并保留提示，但不要隐藏 legend 或清空交互，
+        // 让用户继续在 legend 中选择第二个指标。
+        const selMap = indicators.reduce((m, ind) => { m[ind.name] = false; return m; }, {});
+        selectedIndicatorsScatterOrdered.forEach(ind => { selMap[ind.name] = true; });
+
+        // 指标的“空”series（用于 legend 显示）
+        const indicatorLegendSeries = indicators.map(ind => ({
+          name: ind.name,
+          type: 'scatter',
+          data: [], // 不绘制任何点，仅用于 legend 显示与交互
+          itemStyle: { color: ind.color },
+          symbolSize: 8,
+          tooltip: { show: false },
+          emphasis: { focus: 'none' }
+        }));
+
+        // 当未选择至少两个指标时，显示提示但保留 legend 和空的占位 series（允许用户继续选择）
+        const placeholderOption = {
+          tooltip: { trigger: 'item' },
+          legend: {
+            data: indicators.map(ind => ind.name),
+            selected: selMap,
+            top: 10
+          },
+          grid: { left: '80px', right: '80px', top: '140px', bottom: '60px' },
+          xAxis: { name: '分位数 (%)', type: 'value', min: 0, max: 100 },
+          yAxis: { name: '分位数 (%)', type: 'value', min: 0, max: 100 },
+          graphic: [
+            { type: 'text', left: 'center', top: '45%', style: { text: '请在图例中选择至少两个指标进行离群值分析', fill: '#999', fontSize: 16 } }
+          ],
+          series: [
+            ...indicatorLegendSeries,
+            // 占位 series，不绘点，仅保证图形区域存在，便于用户继续交互
+            { name: '占位', type: 'scatter', data: [], itemStyle: { color: '#eee' }, symbolSize: 0, tooltip: { show: false } }
+          ]
+        };
+
+        mainChart.setOption(placeholderOption, true);
+        // 不自动 dispatchSelect / dispatchUnSelect，不强制改变用户选择，等待用户继续操作
         return;
       }
 
-      const indA = selectedIndicators[selectedIndicators.length - 2];
-      const indB = selectedIndicators[selectedIndicators.length - 1];
+      const indA = selectedIndicatorsScatterOrdered[selectedIndicatorsScatterOrdered.length - 2];
+      const indB = selectedIndicatorsScatterOrdered[selectedIndicatorsScatterOrdered.length - 1];
 
       const data = rawData.map(row => {
         const pA = getPercentile(indA.key, row[indA.key]);
@@ -277,23 +339,30 @@
         };
       });
 
-      const count1 = data.filter(d => d.group === 'A高B低').length;
-      const count2 = data.filter(d => d.group === 'B高A低').length;
+      // 为了在散点图上方显示与条形图相同外观的 indicators（并保持状态独立），添加一组“空”series 对应每个 indicator。
+      const indicatorLegendSeries = indicators.map(ind => ({
+        name: ind.name,
+        type: 'scatter',
+        data: [], // 不绘制任何点，仅用于 legend 显示与交互
+        itemStyle: { color: ind.color },
+        symbolSize: 0,
+        tooltip: { show: false },
+        emphasis: { focus: 'none' }
+      }));
 
       const option = {
-        title: {
-          text: `${indA.name}（纵轴） vs ${indB.name}（横轴） 分位数散点图`,
-          subtext: `红色(${count1}个): ${indA.name}高 + ${indB.name}低  蓝色(${count2}个): ${indB.name}高 + ${indA.name}低`,
-          left: 'center',
-          top: 10
-        },
         tooltip: {
           trigger: 'item',
           formatter: params => `${params.data.name}<br/>${indB.name}: ${params.value[0].toFixed(1)}%<br/>${indA.name}: ${params.value[1].toFixed(1)}%`
         },
+        // 散点图使用与条形图相同的 legend 外观（但状态独立）
         legend: {
-          data: ['普通博物馆', `${indA.name}高-${indB.name}低`, `${indB.name}高-${indA.name}低`],
-          top: 60
+          data: indicators.map(ind => ind.name),
+          selected: indicators.reduce((obj, ind) => {
+            obj[ind.name] = selectedIndicatorsScatterOrdered.some(s => s.key === ind.key);
+            return obj;
+          }, {}),
+          top: 10
         },
         grid: { left: '80px', right: '80px', top: '110px', bottom: '60px' },
         xAxis: { name: `${indB.name} 分位数 (%)`, type: 'value', min: 0, max: 100 },
@@ -305,6 +374,8 @@
           { type: 'text', left: 80, top: 5, style: { text: 'B高A低', fill: '#5470c6', fontSize: 13 } }
         ],
         series: [
+          // 先放 indicators 的空 series（用于 legend 显示），随后放真正的散点系列
+          ...indicatorLegendSeries,
           { name: '普通博物馆', type: 'scatter', data: data.filter(d => d.group === ''), itemStyle: { color: '#bbb' } },
           { name: `${indA.name}高-${indB.name}低`, type: 'scatter', data: data.filter(d => d.group === 'A高B低'), itemStyle: { color: '#ee6666' }, symbolSize: 12 },
           { name: `${indB.name}高-${indA.name}低`, type: 'scatter', data: data.filter(d => d.group === 'B高A低'), itemStyle: { color: '#5470c6' }, symbolSize: 12 }

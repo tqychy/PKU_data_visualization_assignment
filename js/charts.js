@@ -1,0 +1,329 @@
+// initCharts / setupModeSwitch / updateMainChart / updateBarChart / updateOutlierScatter
+window.initCharts = function() {
+    if (!window.mainChart) {
+      window.mainChart = echarts.init(document.getElementById('mainChart'));
+    }
+    if (!window.radarChart) {
+      window.radarChart = echarts.init(document.getElementById('radarChart'));
+    }
+  
+    window.updateMainChart();
+  
+    window.mainChart.on('legendselectchanged', function(params) {
+      if (window.currentMode === 'bar') {
+        const selectedNames = Object.keys(params.selected).filter(name => params.selected[name]);
+        window.selectedIndicatorsBar = selectedNames.map(name => window.indicators.find(ind => ind.name === name)).filter(Boolean);
+  
+        if (window.selectedIndicatorsBar.length === 0) {
+          window.selectedIndicatorsBar = [window.indicators[4]];
+          window.mainChart.dispatchAction({ type: 'legendSelect', name: window.indicators[4].name });
+        }
+        window.updateMainChart();
+      } else {
+        const clickedName = params.name;
+        const isNowSelected = params.selected[clickedName];
+  
+        if (isNowSelected) {
+          const ind = window.indicators.find(i => i.name === clickedName);
+          if (ind) {
+            window.selectedIndicatorsScatterOrdered = window.selectedIndicatorsScatterOrdered.filter(x => x.name !== clickedName);
+            window.selectedIndicatorsScatterOrdered.push(ind);
+          }
+          if (window.selectedIndicatorsScatterOrdered.length > 2) {
+            const toRemove = window.selectedIndicatorsScatterOrdered.shift();
+            window.mainChart.dispatchAction({ type: 'legendUnSelect', name: toRemove.name });
+          }
+        } else {
+          window.selectedIndicatorsScatterOrdered = window.selectedIndicatorsScatterOrdered.filter(x => x.name !== clickedName);
+        }
+  
+        window.updateMainChart();
+      }
+    });
+  };
+  
+  window.setupModeSwitch = function() {
+    document.querySelectorAll('input[name="viewMode"]').forEach(radio => {
+      radio.addEventListener('change', function() {
+        window.currentMode = this.value;
+        document.getElementById('mainChartTitle').textContent =
+          window.currentMode === 'bar'
+            ? '博物馆实力派——博物馆按指标排名'
+            : '那些奇奇怪怪的博物馆——离群博物馆一览';
+        window.updateMainChart();
+      });
+    });
+  };
+  
+  window.updateMainChart = function() {
+    if (window.currentMode === 'bar') {
+      window.updateBarChart();
+    } else {
+      window.updateOutlierScatter();
+    }
+  };
+  
+  // ==================== 条形图模式 ====================
+  window.updateBarChart = function() {
+    const sel = (window.selectedIndicatorsBar && window.selectedIndicatorsBar.length) ? window.selectedIndicatorsBar : [window.indicators[4]];
+  
+    const enriched = window.rawData.map(row => {
+      const avgPercentile = sel.reduce((sum, ind) => sum + window.getPercentile(ind.key, row[ind.key]), 0) / sel.length;
+      return Object.assign({}, row, { _avgPercentile: avgPercentile });
+    });
+  
+    const sortedData = [...enriched].sort((a, b) => b._avgPercentile - a._avgPercentile);
+    const names = sortedData.map(d => d['博物馆名称'] || '未知');
+  
+    const formatNumber = window.formatNumber;
+    const useNormalize = sel.length > 1;
+  
+    const series = window.indicators.map(ind => {
+      const arr = window.percentiles[ind.key] || [];
+      const min = (arr.length ? arr[0] : 0);
+      const max = (arr.length ? arr[arr.length - 1] : min);
+  
+      return {
+        name: ind.name,
+        type: 'bar',
+        data: sortedData.map(d => {
+          if (!sel.some(s => s.key === ind.key)) return null;
+  
+          const raw = d[ind.key];
+          if (useNormalize) {
+            let norm;
+            if (!isFinite(min) || !isFinite(max) || max === min) {
+              norm = 50;
+            } else {
+              norm = ((raw - min) / (max - min)) * 100;
+            }
+            return { value: norm, rawValue: raw };
+          } else {
+            return { value: raw, rawValue: raw };
+          }
+        }),
+        itemStyle: { color: ind.color },
+        label: {
+          show: sel.some(s => s.key === ind.key),
+          position: 'right',
+          formatter: function(params) {
+            const raw = params.data && params.data.rawValue !== undefined ? params.data.rawValue : params.value;
+            return formatNumber(raw);
+          }
+        }
+      };
+    });
+  
+    const option = {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: function(params) {
+          const name = (params && params.length && params[0].axisValue) ? params[0].axisValue : (params && params.name) || '';
+          const lines = [name];
+          params.forEach(p => {
+            if (p && p.seriesName) {
+              const raw = p.data && p.data.rawValue !== undefined ? p.data.rawValue : p.value;
+              lines.push(`${p.seriesName}: ${window.formatNumber(raw)}`);
+            }
+          });
+          return lines.join('<br/>');
+        }
+      },
+      legend: {
+        data: window.indicators.map(ind => ind.name),
+        selected: window.indicators.reduce((obj, ind) => {
+          obj[ind.name] = sel.some(s => s.key === ind.key);
+          return obj;
+        }, {}),
+        top: 10
+      },
+      grid: { left: '140px', right: '100px', top: '80px', bottom: '80px' },
+      dataZoom: [
+        { type: 'slider', yAxisIndex: 0, startValue: 0, endValue: 9, width: 20, right: 20, zoomLock: true, handleSize: 10, showDetail: false },
+        { type: 'inside', yAxisIndex: 0, startValue: 0, endValue: 9, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true }
+      ],
+      yAxis: { type: 'category', data: names, inverse: true, axisLabel: { interval: 0, fontSize: 12 } },
+      xAxis: { type: 'value', name: useNormalize ? '值（归一化）' : '值' },
+      series: series
+    };
+  
+    window.mainChart.setOption(option, true);
+  
+    window.mainChart.off('click');
+    window.mainChart.on('click', function(params) {
+      if (params.dataIndex !== undefined && params.value !== null) {
+        const row = sortedData[params.dataIndex];
+        window.showRadar(row);
+      }
+    });
+  
+    if (sortedData.length > 0) window.showRadar(sortedData[0]);
+  };
+  
+  // ==================== 散点图模式 ====================
+  window.updateOutlierScatter = function() {
+    if (window.selectedIndicatorsScatterOrdered.length < 2) {
+      const selMap = window.indicators.reduce((m, ind) => { m[ind.name] = false; return m; }, {});
+      window.selectedIndicatorsScatterOrdered.forEach(ind => { selMap[ind.name] = true; });
+  
+      const indicatorLegendSeries = window.indicators.map(ind => ({
+        name: ind.name,
+        type: 'scatter',
+        data: [],
+        itemStyle: { color: ind.color },
+        symbolSize: 8,
+        tooltip: { show: false },
+        emphasis: { focus: 'none' }
+      }));
+  
+      const placeholderOption = {
+        tooltip: { trigger: 'item' },
+        legend: {
+          data: window.indicators.map(ind => ind.name),
+          selected: selMap,
+          top: 10
+        },
+        grid: { left: '80px', right: '80px', top: '140px', bottom: '60px' },
+        dataZoom: [
+        { type: 'inside', xAxisIndex: 0, startValue: minBForAxis, endValue: maxB, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true },
+        { type: 'inside', yAxisIndex: 0, startValue: minAForAxis, endValue: maxA, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true }
+        ],
+        xAxis: { name: '指标 1', type: 'log', logBase: 10, min: 1 },
+        yAxis: { name: '指标 2', type: 'log', logBase: 10, min: 1 },
+        graphic: [
+          { type: 'text', left: 'center', top: '45%', style: { text: '请在图例中选择至少两个指标进行离群值分析', fill: '#999', fontSize: 14 } }
+        ],
+        series: [
+          ...indicatorLegendSeries,
+          { name: '占位', type: 'scatter', data: [], itemStyle: { color: '#eee' }, symbolSize: 0, tooltip: { show: false } }
+        ]
+      };
+  
+      window.mainChart.setOption(placeholderOption, true);
+      return;
+    }
+  
+    const indA = window.selectedIndicatorsScatterOrdered[window.selectedIndicatorsScatterOrdered.length - 2];
+    const indB = window.selectedIndicatorsScatterOrdered[window.selectedIndicatorsScatterOrdered.length - 1];
+  
+    const allA = window.rawData.map(r => r[indA.key]).filter(v => v !== null && v !== undefined && !isNaN(v));
+    const allB = window.rawData.map(r => r[indB.key]).filter(v => v !== null && v !== undefined && !isNaN(v));
+    const minApos = Math.min(...allA.filter(v => v > 0));
+    const minBpos = Math.min(...allB.filter(v => v > 0));
+    const minAForAxis = (isFinite(minApos) && minApos > 0) ? Math.max(minApos, 1e-6) : 1e-3;
+    const minBForAxis = (isFinite(minBpos) && minBpos > 0) ? Math.max(minBpos, 1e-6) : 1e-3;
+    const maxA = Math.max(...allA.map(v => (v > 0 ? v : minAForAxis)));
+    const maxB = Math.max(...allB.map(v => (v > 0 ? v : minBForAxis)));
+  
+    const formatNumber = window.formatNumber;
+    const safeValue = window.safeValue;
+  
+    const data = window.rawData.map(row => {
+      const rawA = row[indA.key];
+      const rawB = row[indB.key];
+      const pA = window.getPercentile(indA.key, rawA);
+      const pB = window.getPercentile(indB.key, rawB);
+  
+      const plotA = safeValue(rawA, minAForAxis);
+      const plotB = safeValue(rawB, minBForAxis);
+  
+      let color = '#bbb';
+      let symbolSize = 6;
+      let group = '';
+  
+      if (pA > 75 && pB < 25) {
+        color = '#ee6666';
+        symbolSize = 12;
+        group = 'A高B低';
+      } else if (pB > 75 && pA < 25) {
+        color = '#5470c6';
+        symbolSize = 12;
+        group = 'B高A低';
+      }
+  
+      return {
+        value: [plotB, plotA],
+        name: row['博物馆名称'],
+        itemStyle: { color },
+        symbolSize,
+        group,
+        row,
+        meta: { rawA, rawB, pA, pB, plotA, plotB }
+      };
+    });
+  
+    const indicatorLegendSeries = window.indicators.map(ind => ({
+      name: ind.name,
+      type: 'scatter',
+      data: [],
+      itemStyle: { color: ind.color },
+      symbolSize: 0,
+      tooltip: { show: false },
+      emphasis: { focus: 'none' }
+    }));
+  
+    const option = {
+      tooltip: {
+        trigger: 'item',
+        formatter: params => {
+          const m = params.data && params.data.meta ? params.data.meta : null;
+          if (m) {
+            return `${params.data.name}<br/>${indB.name}: ${formatNumber(m.rawB)} （分位 ${m.pB.toFixed(1)}%）<br/>${indA.name}: ${formatNumber(m.rawA)} （分位 ${m.pA.toFixed(1)}%）`;
+          }
+          return `${params.data.name}<br/>${indB.name}: ${params.value[0]}<br/>${indA.name}: ${params.value[1]}`;
+        }
+      },
+      legend: {
+        data: window.indicators.map(ind => ind.name),
+        selected: window.indicators.reduce((obj, ind) => {
+          obj[ind.name] = window.selectedIndicatorsScatterOrdered.some(s => s.key === ind.key);
+          return obj;
+        }, {}),
+        top: 10
+      },
+      grid: { left: '80px', right: '80px', top: '110px', bottom: '60px' },
+      dataZoom: [
+        { type: 'inside', xAxisIndex: 0, startValue: minBForAxis, endValue: maxB, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true },
+        { type: 'inside', yAxisIndex: 0, startValue: minAForAxis, endValue: maxA, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true }
+      ],
+      xAxis: {
+        name: `${indB.name}`,
+        type: 'log',
+        logBase: 10,
+        min: minBForAxis,
+        max: maxB,
+        axisLabel: { formatter: val => formatNumber(Number(val)) }
+      },
+      yAxis: {
+        name: `${indA.name}`,
+        type: 'log',
+        logBase: 10,
+        min: minAForAxis,
+        max: maxA,
+        axisLabel: { formatter: val => formatNumber(Number(val)) }
+      },
+      series: [
+        ...indicatorLegendSeries,
+        { name: '普通博物馆', type: 'scatter', data: data.filter(d => d.group === ''), itemStyle: { color: '#bbb' } },
+        { name: `${indA.name}高-${indB.name}低`, type: 'scatter', data: data.filter(d => d.group === 'A高B低'), itemStyle: { color: '#ee6666' }, symbolSize: 12 },
+        { name: `${indB.name}高-${indA.name}低`, type: 'scatter', data: data.filter(d => d.group === 'B高A低'), itemStyle: { color: '#5470c6' }, symbolSize: 12 }
+      ]
+    };
+  
+    window.mainChart.setOption(option, true);
+  
+    window.mainChart.off('click');
+    window.mainChart.on('click', function(params) {
+      if (params.data && params.data.row) {
+        window.showRadar(params.data.row);
+      }
+    });
+  
+    const outlier = data.find(d => d.group !== '');
+    if (outlier) {
+      window.showRadar(outlier.row);
+    } else if (data.length > 0) {
+      window.showRadar(data[0].row);
+    }
+};

@@ -38,6 +38,21 @@
       font-size: 14px;
       flex: 1;
     }
+    .radar-wrap { display: flex; gap: 16px; align-items: flex-start; }
+    #radarValues {
+      min-width: 240px;
+      max-width: 320px;
+      padding: 12px;
+      border-radius: 6px;
+      background: #ffffff;
+      box-shadow: 0 1px 6px rgba(0,0,0,0.06);
+      font-size: 14px;
+      color: #333;
+    }
+    #radarValues h3 { margin: 0 0 8px 0; font-size: 15px; }
+    #radarValues ul { list-style: none; padding: 0; margin: 0; }
+    #radarValues li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed #f0f0f0; }
+    #radarValues li:last-child { border-bottom: none; }
   </style>
 </head>
 <body>
@@ -68,7 +83,16 @@
       </div>
       <div class="chart-container">
         <h2>选中博物馆 — 各指标分位数雷达图（点击查看）</h2>
-        <div id="radarChart"></div>
+        <div class="radar-wrap">
+          <div id="radarChart" style="flex:1;"></div>
+          <div id="radarValues" aria-live="polite">
+            <h3>指标原始数值</h3>
+            <div style="color:#999;font-size:13px;margin-bottom:8px;">（显示各指标的绝对数值）</div>
+            <ul>
+              <li>正在加载… <span></span></li>
+            </ul>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -411,7 +435,7 @@
 
       const option = {
         title: {
-          text: (row['博物馆名称'] || '未知') + ' — 各指标分位数（百分位）',
+          text: (row['博物馆名称'] || '未知'),
           left: 'center'
         },
         tooltip: {
@@ -433,8 +457,30 @@
       };
 
       radarChart.setOption(option, true);
-    }
 
+      // 更新右侧原始数值面板
+      (function updateRadarValues() {
+        const container = document.getElementById('radarValues');
+        if (!container) return;
+
+        const formatNumber = n => {
+          if (n === null || n === undefined || isNaN(n)) return '无';
+          // 保留最多两位小数，千分位符
+          const v = Math.round(n * 100) / 100;
+          return v.toLocaleString();
+        };
+
+        const itemsHtml = indicators.map((ind, i) => {
+          // 尝试从 key 中提取单位（如：参观人数（万人次） -> 万人次）
+          const m = ind.key.match(/（(.+?)）/);
+          const unit = m ? m[1] : '';
+          const raw = row[ind.key];
+          return `<li><span>${ind.name}${unit ? '（' + unit + '）' : ''}</span><strong>${formatNumber(raw)}</strong></li>`;
+        }).join('');
+        container.innerHTML = `<ul>${itemsHtml}</ul>`;
+      })();
+      }
+    
     window.onload = loadData;
   </script>
 </body>

@@ -1,0 +1,84 @@
+body {
+    font-family: Arial, sans-serif;
+    margin: 20px;
+    background: #f7f9fc;
+  }
+  
+  .container {
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+  
+  .charts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+  }
+  
+  .chart-container {
+    background: white;
+    padding: 15px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    flex: 1;
+    min-width: 600px;
+  }
+  
+  #mainChart {
+    width: 100%;
+    height: 800px;
+  }
+  
+  #radarChart {
+    width: 100%;
+    height: 500px;
+  }
+  
+  h1, h2, h3, h4, h5, h6 {
+    margin-top: 0;
+    text-align: center;
+  }
+  
+  .mode-switch {
+    font-size: 16px;
+    margin-bottom: 15px;
+  }
+  
+  .radar-wrap {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  
+  #radarValues {
+    min-width: 240px;
+    max-width: 320px;
+    padding: 12px;
+    border-radius: 6px;
+    background: #ffffff;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.06);
+    font-size: 14px;
+    color: #333;
+  }
+  
+  #radarValues h3 {
+    margin: 0 0 8px 0;
+    font-size: 15px;
+  }
+  
+  #radarValues ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  
+  #radarValues li {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    border-bottom: 1px dashed #f0f0f0;
+  }
+  
+  #radarValues li:last-child {
+    border-bottom: none;
+}

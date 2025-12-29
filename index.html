@@ -59,9 +59,9 @@
     <div class="charts">
       <div class="chart-container">
         <div class="mode-switch">
-          <label><input type="radio" name="viewMode" value="bar" checked> 排名条形图</label>
+          <label><input type="radio" name="viewMode" value="bar" checked> 按指标排名</label>
           &nbsp;&nbsp;&nbsp;&nbsp;
-          <label><input type="radio" name="viewMode" value="scatter"> 离群值散点图</label>
+          <label><input type="radio" name="viewMode" value="scatter"> 离群值散点</label>
         </div>
         <h2 id="mainChartTitle">博物馆实力派——博物馆按指标排名</h2>
         <div id="mainChart"></div>
@@ -273,23 +273,19 @@
       function updateOutlierScatter() {
       // 取散点图的最后两个被选中的指标（ordered array）
       if (selectedIndicatorsScatterOrdered.length < 2) {
-        // 显示与条形图一致的 indicators（状态独立），并保留提示，但不要隐藏 legend 或清空交互，
-        // 让用户继续在 legend 中选择第二个指标。
         const selMap = indicators.reduce((m, ind) => { m[ind.name] = false; return m; }, {});
         selectedIndicatorsScatterOrdered.forEach(ind => { selMap[ind.name] = true; });
 
-        // 指标的“空”series（用于 legend 显示）
         const indicatorLegendSeries = indicators.map(ind => ({
           name: ind.name,
           type: 'scatter',
-          data: [], // 不绘制任何点，仅用于 legend 显示与交互
+          data: [],
           itemStyle: { color: ind.color },
           symbolSize: 8,
           tooltip: { show: false },
           emphasis: { focus: 'none' }
         }));
 
-        // 当未选择至少两个指标时，显示提示但保留 legend 和空的占位 series（允许用户继续选择）
         const placeholderOption = {
           tooltip: { trigger: 'item' },
           legend: {
@@ -299,62 +295,89 @@
           },
           grid: { left: '80px', right: '80px', top: '140px', bottom: '60px' },
           dataZoom: [
-            { type: 'inside', xAxisIndex: 0, start: 0, end: 100, zoomOnMouseWheel: 'mouseWheel', moveOnMouseWheel: true },
-            { type: 'inside', yAxisIndex: 0, start: 0, end: 100, zoomOnMouseWheel: 'mouseWheel', moveOnMouseWheel: true }
+          { type: 'inside', xAxisIndex: 0, startValue: minBForAxis, endValue: maxB, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true },
+          { type: 'inside', yAxisIndex: 0, startValue: minAForAxis, endValue: maxA, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true }
           ],
-          xAxis: { name: '分位数 (%)', type: 'value', min: 0, max: 100 },
-          yAxis: { name: '分位数 (%)', type: 'value', min: 0, max: 100 },
+          xAxis: { name: '指标 1', type: 'log', logBase: 10, min: 1 },
+          yAxis: { name: '指标 2', type: 'log', logBase: 10, min: 1 },
           graphic: [
-            { type: 'text', left: 'center', top: '45%', style: { text: '请在图例中选择至少两个指标进行离群值分析', fill: '#999', fontSize: 16 } }
+            { type: 'text', left: 'center', top: '45%', style: { text: '请在图例中选择至少两个指标进行离群值分析', fill: '#999', fontSize: 14 } }
           ],
           series: [
             ...indicatorLegendSeries,
-            // 占位 series，不绘点，仅保证图形区域存在，便于用户继续交互
             { name: '占位', type: 'scatter', data: [], itemStyle: { color: '#eee' }, symbolSize: 0, tooltip: { show: false } }
           ]
         };
 
         mainChart.setOption(placeholderOption, true);
-        // 不自动 dispatchSelect / dispatchUnSelect，不强制改变用户选择，等待用户继续操作
         return;
       }
 
       const indA = selectedIndicatorsScatterOrdered[selectedIndicatorsScatterOrdered.length - 2];
       const indB = selectedIndicatorsScatterOrdered[selectedIndicatorsScatterOrdered.length - 1];
 
+      // 计算绝对值范围（用于确定 log 轴的最小值，log 轴要求 > 0）
+      const allA = rawData.map(r => r[indA.key]).filter(v => v !== null && v !== undefined && !isNaN(v));
+      const allB = rawData.map(r => r[indB.key]).filter(v => v !== null && v !== undefined && !isNaN(v));
+      const minApos = Math.min(...allA.filter(v => v > 0));
+      const minBpos = Math.min(...allB.filter(v => v > 0));
+      // 若没有大于0的值，设为 1e-3 以避免 log(0) 错误
+      const minAForAxis = (isFinite(minApos) && minApos > 0) ? Math.max(minApos, 1e-6) : 1e-3;
+      const minBForAxis = (isFinite(minBpos) && minBpos > 0) ? Math.max(minBpos, 1e-6) : 1e-3;
+      const maxA = Math.max(...allA.map(v => (v > 0 ? v : minAForAxis)));
+      const maxB = Math.max(...allB.map(v => (v > 0 ? v : minBForAxis)));
+
+      const safeValue = (v, minForAxis) => {
+        if (v === null || v === undefined || isNaN(v)) return null;
+        if (v <= 0) return minForAxis; // 将零或负值映射为最小正数，便于 log 显示
+        return v;
+      };
+
+      const formatNumber = n => {
+        if (n === null || n === undefined || isNaN(n)) return '无';
+        const v = Math.round(n * 100) / 100;
+        return v.toLocaleString();
+      };
+
       const data = rawData.map(row => {
-        const pA = getPercentile(indA.key, row[indA.key]);
-        const pB = getPercentile(indB.key, row[indB.key]);
+        const rawA = row[indA.key];
+        const rawB = row[indB.key];
+        const pA = getPercentile(indA.key, rawA);
+        const pB = getPercentile(indB.key, rawB);
+
+        const plotA = safeValue(rawA, minAForAxis);
+        const plotB = safeValue(rawB, minBForAxis);
 
         let color = '#bbb';
         let symbolSize = 6;
         let group = '';
 
         if (pA > 75 && pB < 25) {
-          color = '#ee6666';   // A高 B低 → 红色
+          color = '#ee6666';
           symbolSize = 12;
           group = 'A高B低';
         } else if (pB > 75 && pA < 25) {
-          color = '#5470c6';   // B高 A低 → 蓝色
+          color = '#5470c6';
           symbolSize = 12;
           group = 'B高A低';
         }
 
         return {
-          value: [pB, pA], // X: indB, Y: indA
+          // 使用绝对数值，x 对应 B，y 对应 A（ECharts 会按 log 轴渲染）
+          value: [plotB, plotA],
           name: row['博物馆名称'],
           itemStyle: { color },
           symbolSize,
           group,
-          row
+          row,
+          meta: { rawA, rawB, pA, pB, plotA, plotB }
         };
       });
 
-      // 为了在散点图上方显示与条形图相同外观的 indicators（并保持状态独立），添加一组“空”series 对应每个 indicator。
       const indicatorLegendSeries = indicators.map(ind => ({
         name: ind.name,
         type: 'scatter',
-        data: [], // 不绘制任何点，仅用于 legend 显示与交互
+        data: [],
         itemStyle: { color: ind.color },
         symbolSize: 0,
         tooltip: { show: false },
@@ -364,9 +387,16 @@
       const option = {
         tooltip: {
           trigger: 'item',
-          formatter: params => `${params.data.name}<br/>${indB.name}: ${params.value[0].toFixed(1)}%<br/>${indA.name}: ${params.value[1].toFixed(1)}%`
+          formatter: params => {
+            const m = params.data && params.data.meta ? params.data.meta : null;
+            if (m) {
+              const logB = m.plotB ? (Math.log10(m.plotB)).toFixed(3) : '无';
+              const logA = m.plotA ? (Math.log10(m.plotA)).toFixed(3) : '无';
+              return `${params.data.name}<br/>${indB.name}: ${formatNumber(m.rawB)} （分位 ${m.pB.toFixed(1)}%）<br/>${indA.name}: ${formatNumber(m.rawA)} （分位 ${m.pA.toFixed(1)}%）`;
+            }
+            return `${params.data.name}<br/>${indB.name}: ${params.value[0]}<br/>${indA.name}: ${params.value[1]}`;
+          }
         },
-        // 散点图使用与条形图相同的 legend 外观（但状态独立）
         legend: {
           data: indicators.map(ind => ind.name),
           selected: indicators.reduce((obj, ind) => {
@@ -377,13 +407,27 @@
         },
         grid: { left: '80px', right: '80px', top: '110px', bottom: '60px' },
         dataZoom: [
-            { type: 'inside', xAxisIndex: 0, start: 0, end: 100, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true },
-            { type: 'inside', yAxisIndex: 0, start: 0, end: 100, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true }
-          ],
-        xAxis: { name: `${indB.name}\n分位数 (%)`, type: 'value', min: 0, max: 100 },
-        yAxis: { name: `${indA.name}\n分位数 (%)`, type: 'value', min: 0, max: 100 },
+          { type: 'inside', xAxisIndex: 0, startValue: minBForAxis, endValue: maxB, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true },
+          { type: 'inside', yAxisIndex: 0, startValue: minAForAxis, endValue: maxA, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true }
+        ],
+        xAxis: {
+          name: `${indB.name}`,
+          type: 'log',
+          logBase: 10,
+          // 保证最小 > 0
+          min: minBForAxis,
+          max: maxB,
+          axisLabel: { formatter: val => formatNumber(Number(val)) }
+        },
+        yAxis: {
+          name: `${indA.name}`,
+          type: 'log',
+          logBase: 10,
+          min: minAForAxis,
+          max: maxA,
+          axisLabel: { formatter: val => formatNumber(Number(val)) }
+        },
         series: [
-          // 先放 indicators 的空 series（用于 legend 显示），随后放真正的散点系列
           ...indicatorLegendSeries,
           { name: '普通博物馆', type: 'scatter', data: data.filter(d => d.group === ''), itemStyle: { color: '#bbb' } },
           { name: `${indA.name}高-${indB.name}低`, type: 'scatter', data: data.filter(d => d.group === 'A高B低'), itemStyle: { color: '#ee6666' }, symbolSize: 12 },

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>博物馆数据可视化（条形图 + 双指标离群值散点图）</title>
+  <title>全国博物馆运营可视化</title>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
   <style>
@@ -31,7 +31,7 @@
     }
     #mainChart { width: 100%; height: 800px; }
     #radarChart { width: 100%; height: 500px; }
-    h2 { margin-top: 0; }
+    h1,h2,h3,h4,h5,h6 { margin-top: 0; text-align: center; }
     #status { color: #666; font-size: 14px; }
     .hint {
       color: #555;
@@ -56,33 +56,18 @@
   </style>
 </head>
 <body>
-  <div class="container">
-    <h1>博物馆数据可视化</h1>
-
-    <div class="controls">
-      <div class="mode-switch">
-        <label><input type="radio" name="viewMode" value="bar" checked> 排名条形图</label>
-        &nbsp;&nbsp;&nbsp;&nbsp;
-        <label><input type="radio" name="viewMode" value="scatter"> 离群值散点图</label>
-      </div>
-
-      <div class="hint">
-        <strong>操作提示：</strong>
-        点击图例选择指标 — 
-        条形图模式：多选显示，最后点击决定排序 — 
-        散点图模式：请选择两个指标（自动取最后点击的两个），红/蓝点表示两种反向离群
-      </div>
-
-      <div id="status">加载数据中...</div>
-    </div>
-
     <div class="charts">
       <div class="chart-container">
-        <h2 id="mainChartTitle">各指标排名（横向条形图，支持多指标显示 + 平移滚动）</h2>
+        <div class="mode-switch">
+          <label><input type="radio" name="viewMode" value="bar" checked> 排名条形图</label>
+          &nbsp;&nbsp;&nbsp;&nbsp;
+          <label><input type="radio" name="viewMode" value="scatter"> 离群值散点图</label>
+        </div>
+        <h2 id="mainChartTitle">博物馆实力派——博物馆按指标排名</h2>
         <div id="mainChart"></div>
       </div>
       <div class="chart-container">
-        <h2>选中博物馆 — 各指标分位数雷达图（点击查看）</h2>
+        <h2>详细信息</h2>
         <div class="radar-wrap">
           <div id="radarChart" style="flex:1;"></div>
           <div id="radarValues" aria-live="polite">
@@ -139,12 +124,10 @@
             percentiles[ind.key] = values;
           });
 
-          document.getElementById('status').textContent = `加载完成，共 ${rawData.length} 条有效数据`;
           initCharts();
           setupModeSwitch();
         },
         error: function(err) {
-          document.getElementById('status').textContent = '加载失败：' + err;
           console.error(err);
         }
       });
@@ -217,8 +200,8 @@
           currentMode = this.value;
           document.getElementById('mainChartTitle').textContent =
             currentMode === 'bar'
-              ? '各指标排名（横向条形图，支持多指标显示 + 平移滚动）'
-              : '离群值分析散点图（红：A高B低 | 蓝：B高A低）';
+              ? '博物馆实力派——博物馆按指标排名'
+              : '那些奇奇怪怪的博物馆——离群博物馆一览';
           // 切换时更新图表（会根据模式设置对应 legend 状态）
           updateMainChart();
         });

@@ -3,6 +3,8 @@ window.rawData = [];
 window.percentiles = {};
 window.mainChart = null;
 window.radarChart = null;
+window.chinaMap = null;
+window.selectedProvince = null; // 当前选中的省份过滤条件
 
 window.indicators = [
   { key: '藏品数（件/套）', name: '藏品数', color: '#5470c6' },

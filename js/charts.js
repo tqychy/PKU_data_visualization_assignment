@@ -6,8 +6,12 @@ window.initCharts = function() {
     if (!window.radarChart) {
       window.radarChart = echarts.init(document.getElementById('radarChart'));
     }
+    if (!window.chinaMap) {
+      window.chinaMap = echarts.init(document.getElementById('chinaMap'));
+    }
   
     window.updateMainChart();
+    window.updateChinaMap();
   
     window.mainChart.on('legendselectchanged', function(params) {
       if (window.currentMode === 'bar') {
@@ -62,12 +66,74 @@ window.initCharts = function() {
       window.updateOutlierScatter();
     }
   };
+
+  // ==================== 中国地图 ====================
+  window.updateChinaMap = function() {
+    const option = {
+      tooltip: {
+        trigger: 'item',
+        formatter: function(params) {
+          if (params.data) {
+            return `${params.name}<br/>每百万人拥有博物馆: ${params.value.toFixed(2)}<br/>博物馆总数: ${params.data.count}<br/>人口: ${params.data.population}万人`;
+          }
+          return params.name;
+        }
+      },
+      visualMap: {
+        min: 0,
+        max: Math.max(...window.provinceStats.map(s => s.value)),
+        left: 'left',
+        top: 'bottom',
+        text: ['高', '低'],
+        calculable: true,
+        inRange: {
+          color: ['#e0ffff', '#006ad4']
+        }
+      },
+      series: [
+        {
+          name: '人均博物馆数量',
+          type: 'map',
+          map: 'china',
+          roam: true,
+          emphasis: {
+            label: { show: true },
+            itemStyle: { areaColor: '#f2d643' }
+          },
+          data: window.provinceStats,
+          selectedMode: 'single',
+          select: {
+            itemStyle: { areaColor: '#f2d643' }
+          }
+        }
+      ]
+    };
+
+    window.chinaMap.setOption(option);
+
+    window.chinaMap.off('click');
+    window.chinaMap.on('click', function(params) {
+      const province = params.name;
+      if (window.selectedProvince === province) {
+        window.selectedProvince = null;
+        window.chinaMap.dispatchAction({ type: 'unSelect', name: province });
+        window.updateMainChart(null);
+      } else {
+        window.selectedProvince = province;
+        window.updateMainChart(province);  
+      }
+    });
+  };
   
   // ==================== 条形图模式 ====================
   window.updateBarChart = function() {
     const sel = (window.selectedIndicatorsBar && window.selectedIndicatorsBar.length) ? window.selectedIndicatorsBar : [window.indicators[4]];
   
-    const enriched = window.rawData.map(row => {
+    const filteredData = window.selectedProvince 
+      ? window.rawData.filter(d => window.normalizeProvince(d['省份']) === window.selectedProvince)
+      : window.rawData;
+
+    const enriched = filteredData.map(row => {
       const avgPercentile = sel.reduce((sum, ind) => sum + window.getPercentile(ind.key, row[ind.key]), 0) / sel.length;
       return Object.assign({}, row, { _avgPercentile: avgPercentile });
     });
@@ -115,6 +181,11 @@ window.initCharts = function() {
     });
   
     const option = {
+      title: {
+        text: window.selectedProvince ? `当前省份：${window.selectedProvince}` : '',
+        left: 'center',
+        textStyle: { fontSize: 14, color: '#666' }
+      },
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
@@ -136,9 +207,9 @@ window.initCharts = function() {
           obj[ind.name] = sel.some(s => s.key === ind.key);
           return obj;
         }, {}),
-        top: 10
+        top: 30
       },
-      grid: { left: '140px', right: '100px', top: '80px', bottom: '80px' },
+      grid: { left: '140px', right: '100px', top: '100px', bottom: '80px' },
       dataZoom: [
         { type: 'slider', yAxisIndex: 0, startValue: 0, endValue: 9, width: 20, right: 20, zoomLock: true, handleSize: 10, showDetail: false },
         { type: 'inside', yAxisIndex: 0, startValue: 0, endValue: 9, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true }
@@ -155,6 +226,10 @@ window.initCharts = function() {
       if (params.dataIndex !== undefined && params.value !== null) {
         const row = sortedData[params.dataIndex];
         window.showRadar(row);
+        // 联动地图：高亮省份
+        const province = window.normalizeProvince(row['省份']);
+        window.selectedProvince = province;  
+        window.chinaMap.dispatchAction({ type: 'select', name: province });
       }
     });
   
@@ -163,6 +238,10 @@ window.initCharts = function() {
   
   // ==================== 散点图模式 ====================
   window.updateOutlierScatter = function() {
+    const filteredData = window.selectedProvince 
+      ? window.rawData.filter(d => window.normalizeProvince(d['省份']) === window.selectedProvince)
+      : window.rawData;
+
     if (window.selectedIndicatorsScatterOrdered.length < 2) {
       const selMap = window.indicators.reduce((m, ind) => { m[ind.name] = false; return m; }, {});
       window.selectedIndicatorsScatterOrdered.forEach(ind => { selMap[ind.name] = true; });
@@ -178,17 +257,18 @@ window.initCharts = function() {
       }));
   
       const placeholderOption = {
+        title: {
+          text: window.selectedProvince ? `当前省份：${window.selectedProvince}` : '',
+          left: 'center',
+          textStyle: { fontSize: 14, color: '#666' }
+        },
         tooltip: { trigger: 'item' },
         legend: {
           data: window.indicators.map(ind => ind.name),
           selected: selMap,
-          top: 10
+          top: 30
         },
         grid: { left: '80px', right: '80px', top: '140px', bottom: '60px' },
-        dataZoom: [
-        { type: 'inside', xAxisIndex: 0, startValue: minBForAxis, endValue: maxB, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true },
-        { type: 'inside', yAxisIndex: 0, startValue: minAForAxis, endValue: maxA, zoomOnMouseWheel: 'shift', moveOnMouseWheel: true }
-        ],
         xAxis: { name: '指标 1', type: 'log', logBase: 10, min: 1 },
         yAxis: { name: '指标 2', type: 'log', logBase: 10, min: 1 },
         graphic: [
@@ -207,8 +287,8 @@ window.initCharts = function() {
     const indA = window.selectedIndicatorsScatterOrdered[window.selectedIndicatorsScatterOrdered.length - 2];
     const indB = window.selectedIndicatorsScatterOrdered[window.selectedIndicatorsScatterOrdered.length - 1];
   
-    const allA = window.rawData.map(r => r[indA.key]).filter(v => v !== null && v !== undefined && !isNaN(v));
-    const allB = window.rawData.map(r => r[indB.key]).filter(v => v !== null && v !== undefined && !isNaN(v));
+    const allA = filteredData.map(r => r[indA.key]).filter(v => v !== null && v !== undefined && !isNaN(v));
+    const allB = filteredData.map(r => r[indB.key]).filter(v => v !== null && v !== undefined && !isNaN(v));
     const minApos = Math.min(...allA.filter(v => v > 0));
     const minBpos = Math.min(...allB.filter(v => v > 0));
     const minAForAxis = (isFinite(minApos) && minApos > 0) ? Math.max(minApos, 1e-6) : 1e-3;
@@ -219,7 +299,7 @@ window.initCharts = function() {
     const formatNumber = window.formatNumber;
     const safeValue = window.safeValue;
   
-    const data = window.rawData.map(row => {
+    const data = filteredData.map(row => {
       const rawA = row[indA.key];
       const rawB = row[indB.key];
       const pA = window.getPercentile(indA.key, rawA);
@@ -264,6 +344,11 @@ window.initCharts = function() {
     }));
   
     const option = {
+      title: {
+        text: window.selectedProvince ? `当前省份：${window.selectedProvince}` : '',
+        left: 'center',
+        textStyle: { fontSize: 14, color: '#666' }
+      },
       tooltip: {
         trigger: 'item',
         formatter: params => {
@@ -280,7 +365,7 @@ window.initCharts = function() {
           obj[ind.name] = window.selectedIndicatorsScatterOrdered.some(s => s.key === ind.key);
           return obj;
         }, {}),
-        top: 10
+        top: 30
       },
       grid: { left: '80px', right: '80px', top: '110px', bottom: '60px' },
       dataZoom: [
@@ -317,6 +402,10 @@ window.initCharts = function() {
     window.mainChart.on('click', function(params) {
       if (params.data && params.data.row) {
         window.showRadar(params.data.row);
+        // 联动地图：高亮省份
+        const province = window.normalizeProvince(params.data.row['省份']);
+        window.selectedProvince = province;  
+        window.chinaMap.dispatchAction({ type: 'select', name: province });
       }
     });
   

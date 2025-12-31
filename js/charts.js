@@ -117,10 +117,11 @@ window.initCharts = function() {
       if (window.selectedProvince === province) {
         window.selectedProvince = null;
         window.chinaMap.dispatchAction({ type: 'unSelect', name: province });
+        window.updateMainChart(null);
       } else {
         window.selectedProvince = province;
+        window.updateMainChart(province);  
       }
-      window.updateMainChart();
     });
   };
   
@@ -227,6 +228,7 @@ window.initCharts = function() {
         window.showRadar(row);
         // 联动地图：高亮省份
         const province = window.normalizeProvince(row['省份']);
+        window.selectedProvince = province;  
         window.chinaMap.dispatchAction({ type: 'select', name: province });
       }
     });
@@ -402,6 +404,7 @@ window.initCharts = function() {
         window.showRadar(params.data.row);
         // 联动地图：高亮省份
         const province = window.normalizeProvince(params.data.row['省份']);
+        window.selectedProvince = province;  
         window.chinaMap.dispatchAction({ type: 'select', name: province });
       }
     });

@@ -72,6 +72,7 @@ window.loadData = function() {
         // initCharts / setupModeSwitch 在 charts.js 中定义
         if (typeof window.initCharts === 'function') window.initCharts();
         if (typeof window.setupModeSwitch === 'function') window.setupModeSwitch();
+        if (typeof window.initTsneVis === 'function') window.initTsneVis();
     }).catch(err => {
         console.error('数据加载失败:', err);
     });

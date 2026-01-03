@@ -36,3 +36,77 @@ window.normalizeProvince = function(name) {
     }
     return name;
 };
+
+// --- Global State Management ---
+window.appState = {
+    selectedProvince: null,
+    selectedMuseum: null
+};
+
+window.actions = {
+    // Set Province
+    setProvince: function(provinceName) {
+        // Toggle logic: if clicking same province, deselect
+        if (window.appState.selectedProvince === provinceName) {
+            window.appState.selectedProvince = null;
+        } else {
+            window.appState.selectedProvince = provinceName;
+        }
+        
+        // If we deselect province, we might want to keep museum or not? 
+        // Usually if we switch province, the old museum might not be in it.
+        // Let's check if current museum belongs to new province.
+        if (window.appState.selectedProvince && window.appState.selectedMuseum) {
+            const museumProv = window.normalizeProvince(window.appState.selectedMuseum['省份']);
+            if (museumProv !== window.appState.selectedProvince) {
+                window.appState.selectedMuseum = null;
+            }
+        }
+
+        window.actions.syncAll();
+    },
+
+    // Set Museum
+    setMuseum: function(museumData) {
+        // Toggle logic
+        if (window.appState.selectedMuseum && museumData && window.appState.selectedMuseum['总序'] === museumData['总序']) {
+            window.appState.selectedMuseum = null;
+        } else {
+            window.appState.selectedMuseum = museumData;
+            
+            // User requirement: Do NOT change selected province when selecting a museum
+            // if (museumData && museumData['省份']) {
+            //     const prov = window.normalizeProvince(museumData['省份']);
+            //     if (window.appState.selectedProvince !== prov) {
+            //         window.appState.selectedProvince = prov;
+            //     }
+            // }
+        }
+        window.actions.syncAll();
+    },
+
+    // Sync all views
+    syncAll: function() {
+        console.log("Syncing State:", window.appState);
+        
+        // 1. Update Map (Highlight Province)
+        if (typeof window.updateChinaMapState === 'function') {
+            window.updateChinaMapState();
+        }
+
+        // 2. Update Main Chart (Filter by Province, Highlight Museum?)
+        if (typeof window.updateMainChartState === 'function') {
+            window.updateMainChartState();
+        }
+
+        // 3. Update t-SNE (Filter/Highlight)
+        if (typeof window.updateTsneState === 'function') {
+            window.updateTsneState();
+        }
+
+        // 4. Update Radar (Show Museum Details)
+        if (typeof window.updateRadarState === 'function') {
+            window.updateRadarState();
+        }
+    }
+};

@@ -114,23 +114,51 @@ window.initCharts = function() {
     window.chinaMap.off('click');
     window.chinaMap.on('click', function(params) {
       const province = params.name;
-      if (window.selectedProvince === province) {
-        window.selectedProvince = null;
-        window.chinaMap.dispatchAction({ type: 'unSelect', name: province });
-        window.updateMainChart(null);
-      } else {
-        window.selectedProvince = province;
-        window.updateMainChart(province);  
-      }
+      window.actions.setProvince(province);
     });
+
+    // Button event listener for clearing province selection
+    const clearBtn = document.getElementById('clearProvinceBtn');
+    if (clearBtn) {
+        // Clone to remove old listeners
+        const newBtn = clearBtn.cloneNode(true);
+        clearBtn.parentNode.replaceChild(newBtn, clearBtn);
+        
+        newBtn.addEventListener('click', function() {
+            window.actions.setProvince(null);
+        });
+    }
+  };
+
+  // ==================== 状态同步函数 ====================
+  window.updateChinaMapState = function() {
+      const province = window.appState.selectedProvince;
+      
+      // First, unselect everything to be safe
+      // We can use 'unSelect' on all, or just rely on 'single' mode for selection.
+      // But for clearing, we must unselect.
+      if (window.provinceStats) {
+          window.provinceStats.forEach(p => {
+              window.chinaMap.dispatchAction({ type: 'unSelect', name: p.name });
+          });
+      }
+
+      if (province) {
+          // Then select the target
+          window.chinaMap.dispatchAction({ type: 'select', name: province });
+      }
+  };
+
+  window.updateMainChartState = function() {
+      window.updateMainChart();
   };
   
   // ==================== 条形图模式 ====================
   window.updateBarChart = function() {
     const sel = (window.selectedIndicatorsBar && window.selectedIndicatorsBar.length) ? window.selectedIndicatorsBar : [window.indicators[4]];
   
-    const filteredData = window.selectedProvince 
-      ? window.rawData.filter(d => window.normalizeProvince(d['省份']) === window.selectedProvince)
+    const filteredData = window.appState.selectedProvince 
+      ? window.rawData.filter(d => window.normalizeProvince(d['省份']) === window.appState.selectedProvince)
       : window.rawData;
 
     const enriched = filteredData.map(row => {
@@ -182,7 +210,7 @@ window.initCharts = function() {
   
     const option = {
       title: {
-        text: window.selectedProvince ? `当前省份：${window.selectedProvince}` : '',
+        text: window.appState.selectedProvince ? `当前省份：${window.appState.selectedProvince}` : '',
         left: 'center',
         textStyle: { fontSize: 14, color: '#666' }
       },
@@ -225,21 +253,18 @@ window.initCharts = function() {
     window.mainChart.on('click', function(params) {
       if (params.dataIndex !== undefined && params.value !== null) {
         const row = sortedData[params.dataIndex];
-        window.showRadar(row);
-        // 联动地图：高亮省份
-        const province = window.normalizeProvince(row['省份']);
-        window.selectedProvince = province;  
-        window.chinaMap.dispatchAction({ type: 'select', name: province });
+        window.actions.setMuseum(row);
       }
     });
   
-    if (sortedData.length > 0) window.showRadar(sortedData[0]);
+    // If we have a selected museum, we might want to highlight it or ensure it's visible?
+    // For now, just showing the radar is handled by syncAll -> updateRadarState
   };
   
   // ==================== 散点图模式 ====================
   window.updateOutlierScatter = function() {
-    const filteredData = window.selectedProvince 
-      ? window.rawData.filter(d => window.normalizeProvince(d['省份']) === window.selectedProvince)
+    const filteredData = window.appState.selectedProvince 
+      ? window.rawData.filter(d => window.normalizeProvince(d['省份']) === window.appState.selectedProvince)
       : window.rawData;
 
     if (window.selectedIndicatorsScatterOrdered.length < 2) {
@@ -258,7 +283,7 @@ window.initCharts = function() {
   
       const placeholderOption = {
         title: {
-          text: window.selectedProvince ? `当前省份：${window.selectedProvince}` : '',
+          text: window.appState.selectedProvince ? `当前省份：${window.appState.selectedProvince}` : '',
           left: 'center',
           textStyle: { fontSize: 14, color: '#666' }
         },
@@ -345,7 +370,7 @@ window.initCharts = function() {
   
     const option = {
       title: {
-        text: window.selectedProvince ? `当前省份：${window.selectedProvince}` : '',
+        text: window.appState.selectedProvince ? `当前省份：${window.appState.selectedProvince}` : '',
         left: 'center',
         textStyle: { fontSize: 14, color: '#666' }
       },
@@ -401,18 +426,14 @@ window.initCharts = function() {
     window.mainChart.off('click');
     window.mainChart.on('click', function(params) {
       if (params.data && params.data.row) {
-        window.showRadar(params.data.row);
-        // 联动地图：高亮省份
-        const province = window.normalizeProvince(params.data.row['省份']);
-        window.selectedProvince = province;  
-        window.chinaMap.dispatchAction({ type: 'select', name: province });
+        window.actions.setMuseum(params.data.row);
       }
     });
   
     const outlier = data.find(d => d.group !== '');
-    if (outlier) {
-      window.showRadar(outlier.row);
-    } else if (data.length > 0) {
-      window.showRadar(data[0].row);
-    }
+    // if (outlier) {
+    //   window.showRadar(outlier.row);
+    // } else if (data.length > 0) {
+    //   window.showRadar(data[0].row);
+    // }
 };

@@ -65,3 +65,17 @@ window.showRadar = function(row) {
       `;
     })();
 };
+
+window.updateRadarState = function() {
+    if (window.appState.selectedMuseum) {
+        window.showRadar(window.appState.selectedMuseum);
+    } else {
+        if (window.radarChart) {
+            window.radarChart.clear();
+        }
+        const container = document.getElementById('radarValues');
+        if (container) {
+            container.innerHTML = '<div style="color:#999;text-align:center;padding:20px;">请选择博物馆查看详情</div>';
+        }
+    }
+};

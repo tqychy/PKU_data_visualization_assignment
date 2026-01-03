@@ -87,7 +87,7 @@ window.initCharts = function() {
         text: ['高', '低'],
         calculable: true,
         inRange: {
-          color: ['#e0ffff', '#006ad4']
+          color: ["#ffe5e5", "#ffb3b3", "#ff6b6b", "#e60000", "#7a0000"]
         }
       },
       series: [

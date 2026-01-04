@@ -1,0 +1,107 @@
+############################
+# Core LaTeX auxiliary files
+############################
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.synctex(busy)
+*.nav
+*.snm
+*.vrb
+*.xdv
+
+############################
+# Build artifacts
+############################
+*.pdf
+*.dvi
+*.ps
+
+# --- EXCEPTIONS ---
+# keep PDFs under images/
+!images/*.pdf
+!images/**/*.pdf
+
+############################
+# Bibliography (biblatex/biber, bibtex)
+############################
+*.bbl
+*.bcf
+*.blg
+*.run.xml
+*.bib.bak
+*-blx.aux
+*-blx.bib
+*.brf
+
+############################
+# Index / Glossaries
+############################
+*.idx
+*.ilg
+*.ind
+*.ist
+*.glo
+*.gls
+*.glg
+*.acr
+*.acn
+*.alg
+
+############################
+# Nomencl / Makeindex variants
+############################
+*.nlo
+*.nls
+*.nlg
+
+############################
+# minted / pygments
+############################
+_minted*
+*.pyg
+
+############################
+# TikZ/PGF externalization / cache
+############################
+*.tikz
+*.auxlock
+.tikzexternalize/
+pgfplots*.pdf
+pgfplots*.log
+
+############################
+# Latexmk / arara
+############################
+*.latexmk
+*.ltx
+*.arara
+
+############################
+# Temporary / backup files
+############################
+*~
+*.bak
+*.backup
+*.tmp
+*.swp
+*.swo
+*.DS_Store
+Thumbs.db
+
+############################
+# IDE / editor folders
+############################
+.vscode/
+
+############################
+# OS / tooling
+############################
+*.zip
+*.rar

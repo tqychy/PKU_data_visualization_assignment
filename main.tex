@@ -1,0 +1,27 @@
+\documentclass[lang=cn,11pt,a4paper]{elegantpaper}
+
+\title{全国博物馆运营可视化期末报告}
+\author{崔昊阳 \\ 北京大学智能学院 \and 高天鸿 \\ 北京大学智能学院 \and 孙思南 \\ 北京大学智能学院}
+\date{\zhtoday}
+
+\usepackage{array}
+\newcommand{\ccr}[1]{\makecell{{\color{#1}\rule{1cm}{1cm}}}}
+
+\begin{document}
+
+\maketitle
+
+\input{parts/任务介绍} 
+\input{parts/数据集及预处理}
+\input{parts/设计思路}
+\input{parts/实现细节}
+\clearpage
+
+\nocite{*}
+\printbibliography[heading=bibintoc, title=\ebibname]
+
+\appendix
+%\appendixpage
+\addappheadtotoc
+
+\end{document}

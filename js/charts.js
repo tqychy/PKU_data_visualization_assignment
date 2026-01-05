@@ -1,4 +1,50 @@
 // initCharts / setupModeSwitch / updateMainChart / updateBarChart / updateOutlierScatter
+/**
+ * 绑定容器自适应：当容器尺寸变化时回调
+ * - echartsInstance: ECharts 实例（可为空）
+ * - onResize: 自定义回调（可选）
+ */
+window.bindAutoResize = function(domOrId, echartsInstance, onResize) {
+  const dom = (typeof domOrId === 'string') ? document.getElementById(domOrId) : domOrId;
+  if (!dom) return;
+
+  // 避免重复绑定
+  if (dom.__autoResizeObserver) return;
+
+  const rafThrottle = (fn) => {
+    let scheduled = false;
+    return () => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        fn();
+      });
+    };
+  };
+
+  const doResize = rafThrottle(() => {
+    const w = dom.clientWidth;
+    const h = dom.clientHeight;
+    // 容器不可见/尺寸为0时跳过，避免 ECharts 报错或抖动
+    if (!w || !h) return;
+
+    if (echartsInstance && typeof echartsInstance.resize === 'function') {
+      echartsInstance.resize();
+    }
+    if (typeof onResize === 'function') {
+      onResize({ width: w, height: h, dom });
+    }
+  });
+
+  const ro = new ResizeObserver(() => doResize());
+  ro.observe(dom);
+  dom.__autoResizeObserver = ro;
+
+  // init 后立即对齐一次
+  doResize();
+};
+
 window.initCharts = function() {
     if (!window.mainChart) {
       window.mainChart = echarts.init(document.getElementById('mainChart'));
@@ -9,7 +55,17 @@ window.initCharts = function() {
     if (!window.chinaMap) {
       window.chinaMap = echarts.init(document.getElementById('chinaMap'));
     }
-  
+
+    // 关键：监听各自容器尺寸变化，自动 resize
+    window.bindAutoResize('mainChart', window.mainChart);
+    window.bindAutoResize('radarChart', window.radarChart);
+    window.bindAutoResize('chinaMap', window.chinaMap);
+
+    // t-SNE：容器变化时重绘（由 tsne_vis.js 提供 window.resizeTsne）
+    window.bindAutoResize('tsne-chart', null, () => {
+      if (typeof window.resizeTsne === 'function') window.resizeTsne();
+    });
+
     window.updateMainChart();
     window.updateChinaMap();
   

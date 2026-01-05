@@ -1,63 +1,59 @@
 window.initTsneVis = function() {
-    // Set dimensions
     const margin = {top: 20, right: 20, bottom: 50, left: 50};
-    // Use container width if possible, or fixed
     const container = document.getElementById('tsne-chart');
     if (!container) return;
-    
-    const width = container.clientWidth - margin.left - margin.right;
-    const height = 600 - margin.top - margin.bottom;
 
-    // --- Global Interface Variables ---
-    // Using window.appState
+    // 统一管理 t-SNE 状态，便于 resize 时复用数据
+    window.__tsneState = window.__tsneState || {
+        margin,
+        data: null,
+        svgRoot: null,
+        svg: null,
+        xScale: null,
+        yScale: null,
+        colorScale: d3.scaleOrdinal(d3.schemeCategory10)
+    };
 
-    // Create SVG
-    d3.select("#tsne-chart").selectAll("*").remove(); // Clear if exists
-    
-    const svgRoot = d3.select("#tsne-chart")
-        .append("svg")
-        .attr("width", width + margin.left + margin.right)
-        .attr("height", height + margin.top + margin.bottom);
+    /**
+     * 根据容器大小绘制/重绘
+     */
+    function render() {
+        const m = window.__tsneState.margin;
 
-    // Add a transparent rect for background clicks
-    svgRoot.append("rect")
-        .attr("width", width + margin.left + margin.right)
-        .attr("height", height + margin.top + margin.bottom)
-        .style("fill", "transparent")
-        .on("click", function() {
-            window.actions.setMuseum(null);
-        });
+        // 取当前容器尺寸
+        const containerWidth = container.clientWidth;
+        // 高度：优先用容器高度（如果你给了 #tsne-chart min-height/height），否则用 600
+        const containerHeight = container.clientHeight || 600;
 
-    const svg = svgRoot.append("g")
-        .attr("transform", `translate(${margin.left},${margin.top})`);
+        const width = Math.max(10, containerWidth - m.left - m.right);
+        const height = Math.max(10, containerHeight - m.top - m.bottom);
 
-    // Tooltip removed per requirement
+        const data = window.__tsneState.data;
+        if (!data || !data.length) {
+            // 还没加载数据，先清空并退出
+            d3.select("#tsne-chart").selectAll("*").remove();
+            return;
+        }
 
-    // Load data
-    // We assume window.rawData is already loaded by data.js
-    d3.csv("./datasets/museums_tsne_result.csv").then(function(tsneData) {
-        const metaData = window.rawData || [];
+        // 清空重画（最稳妥：轴/图例/点位置都依赖 width）
+        d3.select("#tsne-chart").selectAll("*").remove();
 
-        // Create a map for metadata lookup by '总序'
-        const metaMap = new Map();
-        metaData.forEach(d => {
-            metaMap.set(d['总序'], d);
-        });
+        const svgRoot = d3.select("#tsne-chart")
+            .append("svg")
+            .attr("width", width + m.left + m.right)
+            .attr("height", height + m.top + m.bottom);
 
-        // Merge data
-        const data = tsneData.map(d => {
-            // d['总序'] from d3.csv is string, metaData has numbers
-            const meta = metaMap.get(Number(d['总序'])) || {};
-            return {
-                ...d,
-                ...meta,
-                tsne_x: +d.tsne_x,
-                tsne_y: +d.tsne_y,
-                cluster: d.cluster
-            };
-        });
-        
-        window.tsneData = data; // Expose for lookup
+        // 背景点击清空选择
+        svgRoot.append("rect")
+            .attr("width", width + m.left + m.right)
+            .attr("height", height + m.top + m.bottom)
+            .style("fill", "transparent")
+            .on("click", function() {
+                window.actions.setMuseum(null);
+            });
+
+        const svg = svgRoot.append("g")
+            .attr("transform", `translate(${m.left},${m.top})`);
 
         // Scales
         const xExtent = d3.extent(data, d => d.tsne_x);
@@ -74,9 +70,9 @@ window.initTsneVis = function() {
             .domain([yExtent[0] - yPadding, yExtent[1] + yPadding])
             .range([height, 0]);
 
-        const colorScale = d3.scaleOrdinal(d3.schemeCategory10);
+        const colorScale = window.__tsneState.colorScale;
 
-        // Draw Axes
+        // Axes
         svg.append("g")
             .attr("class", "axis")
             .attr("transform", `translate(0,${height})`)
@@ -86,9 +82,9 @@ window.initTsneVis = function() {
             .attr("class", "axis")
             .call(d3.axisLeft(yScale));
 
-        // Draw Points
+        // Points
         svg.selectAll(".dot")
-            .data(data)
+            .data(data, d => d['总序'])
             .enter().append("circle")
             .attr("class", "dot")
             .attr("id", d => "museum-" + d['总序'])
@@ -100,23 +96,18 @@ window.initTsneVis = function() {
             .style("cursor", "pointer")
             .on("click", function(event, d) {
                 event.stopPropagation();
-                
-                // Check if province is selected and matches
+
+                // 若省份已选且不匹配，则不响应
                 if (window.appState.selectedProvince) {
                     const dotProvince = window.normalizeProvince(d['省份']);
-                    if (dotProvince !== window.appState.selectedProvince) {
-                        return;
-                    }
+                    if (dotProvince !== window.appState.selectedProvince) return;
                 }
-
-                // If user clicks a dot, we select it. 
-                // The global action will handle province switching if needed.
                 window.actions.setMuseum(d);
             });
 
-        // Add Legend
+        // Legend（位置依赖 width，resize 必须重算）
         const qualityLevels = [...new Set(data.map(d => d['质量等级']))].sort();
-        
+
         const legend = svg.selectAll(".legend")
             .data(qualityLevels)
             .enter().append("g")
@@ -136,7 +127,13 @@ window.initTsneVis = function() {
             .style("text-anchor", "end")
             .text(d => d);
 
-        // Expose update function globally
+        // 把最新的引用和比例尺存回 state（供 updateVisualization 使用）
+        window.__tsneState.svgRoot = svgRoot;
+        window.__tsneState.svg = svg;
+        window.__tsneState.xScale = xScale;
+        window.__tsneState.yScale = yScale;
+
+        // 重建 updateVisualization：每次 render 后都要能拿到新的 svg selection
         window.updateVisualization = function() {
             const selectedId = window.appState.selectedMuseum ? window.appState.selectedMuseum['总序'] : null;
             const selectedProv = window.appState.selectedProvince;
@@ -144,9 +141,10 @@ window.initTsneVis = function() {
             svg.selectAll(".dot").each(function(d) {
                 const isSelected = selectedId == d['总序'];
                 const isInProvince = selectedProv && window.normalizeProvince(d['省份']) === selectedProv;
-                
+
                 if (isSelected) {
                     d3.select(this)
+                        .interrupt()
                         .transition()
                         .duration(200)
                         .attr("r", 8)
@@ -155,6 +153,7 @@ window.initTsneVis = function() {
                         .style("stroke-width", 3);
                 } else if (isInProvince) {
                     d3.select(this)
+                        .interrupt()
                         .transition()
                         .duration(200)
                         .attr("r", 6)
@@ -164,6 +163,7 @@ window.initTsneVis = function() {
                 } else {
                     const opacity = selectedProv ? 0.1 : 0.7;
                     d3.select(this)
+                        .interrupt()
                         .transition()
                         .duration(200)
                         .attr("r", 3.5)
@@ -172,13 +172,53 @@ window.initTsneVis = function() {
                 }
             });
         };
-        
+
         window.updateTsneState = function() {
-            window.updateVisualization();
+            if (typeof window.updateVisualization === 'function') window.updateVisualization();
         };
-        
-        // Initial update
+
+        // 初次同步一次状态
         window.updateVisualization();
+    }
+
+    /**
+     * 暴露 resize API：供 charts.js 的 ResizeObserver 调用
+     * 注意：这里不会重新加载 csv，只会用缓存数据 render
+     */
+    window.resizeTsne = function() {
+        // 没加载数据时不做事（避免频繁清空）
+        if (!window.__tsneState || !window.__tsneState.data) return;
+        render();
+    };
+
+    // Load data (只加载一次)
+    // We assume window.rawData is already loaded by data.js
+    d3.csv("./datasets/museums_tsne_result.csv").then(function(tsneData) {
+        const metaData = window.rawData || [];
+
+        // Create a map for metadata lookup by '总序'
+        const metaMap = new Map();
+        metaData.forEach(d => {
+            metaMap.set(d['总序'], d);
+        });
+
+        // Merge data
+        const data = tsneData.map(d => {
+            const meta = metaMap.get(Number(d['总序'])) || {};
+            return {
+                ...d,
+                ...meta,
+                tsne_x: +d.tsne_x,
+                tsne_y: +d.tsne_y,
+                cluster: d.cluster
+            };
+        });
+
+        window.tsneData = data;              // 兼容你原来的暴露
+        window.__tsneState.data = data;      // 缓存给 resize 复用
+
+        // 首次渲染
+        render();
 
     }).catch(function(error) {
         console.error("Error loading t-SNE data:", error);

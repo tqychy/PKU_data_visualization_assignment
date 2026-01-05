@@ -1,130 +1,162 @@
 body {
-    font-family: Arial, sans-serif;
-    margin: 20px;
-    background: #f7f9fc;
+  font-family: Arial, sans-serif;
+  margin: 0;
+  padding: 20px;
+  background: #f7f9fc;
+}
+
+.container {
+  max-width: 1800px;
+  margin: 0 auto;
+}
+
+.layout-wrapper {
+  display: grid;
+  gap: 20px;
+
+  /* 宽度：左 60%，右 40% */
+  grid-template-columns: 60% 40%;
+
+  /* 两屏高度：上 60%×2屏 = 120vh；下 40%×2屏 = 80vh */
+  grid-template-rows: 120vh 80vh;
+
+  grid-template-areas:
+    "china main"
+    "tsne  radar";
+
+  /* 整体高度限制为两屏（扣除 body padding 上下共 40px） */
+  height: calc(200vh - 40px);
+}
+
+/* 把左右两列原来的 wrapper “打平”，不要再参与布局 */
+.map-section,
+.charts-section,
+.charts {
+  display: contents;
+}
+
+/* 四个面板落位 */
+.panel-china { grid-area: china; }
+.panel-tsne  { grid-area: tsne; }
+.panel-main  { grid-area: main; }
+.panel-radar { grid-area: radar; }
+
+/* 面板本身：占满格子高度；内部用列布局 */
+.chart-container.panel {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+
+  background: white;
+  padding: 15px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+
+  display: flex;
+  flex-direction: column;
+
+  overflow: hidden; /* 防止内部 svg/plot 溢出 */
+}
+
+/* 取消你在 HTML 上写的 margin-top（grid 不需要） */
+.panel-tsne {
+  margin-top: 0 !important;
+}
+
+/* 让图表容器（div）撑满面板剩余空间 */
+#chinaMap,
+#mainChart,
+#radarChart,
+#tsne-chart {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0; /* 重要：允许在 flex 容器内收缩，否则会溢出 */
+}
+
+/* 保留你原有的固定高度定义会破坏 grid 行高，改为由面板决定 */
+#mainChart { height: auto; }
+#radarChart { height: auto; }
+
+/* t-SNE 原来的居中可以保留，但注意内部 svg 会按你 JS 设置宽高 */
+#tsne-chart {
+  display: block; /* 不建议用 flex 居中，否则有些情况下宽高计算不直观 */
+}
+
+/* h 标题不要把高度撑爆，保持原样 */
+h1, h2, h3, h4, h5, h6 {
+  margin-top: 0;
+  text-align: center;
+}
+
+.radar-wrap {
+  display: flex;
+  flex-direction: column; /* 由横向改为上下 */
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 上方雷达图给足空间 */
+#radarChart {
+  width: 100%;
+  flex: 0 0 100%;      /* 上方约占面板内容高度的 58% */
+  min-height: 260px;  /* 防止太矮画不出来，可按需调 */
+}
+
+/* 下方表格区域占剩余空间，可滚动 */
+#radarValues {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+
+  /* 保持你原有样式 */
+  padding: 12px;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(0,0,0,0.06);
+  font-size: 14px;
+  color: #333;
+
+  /* 取消之前的宽度限制（上下结构不需要） */
+  min-width: 0;
+  max-width: none;
+}
+
+#radarValues .rv-two-col{
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+#radarValues .rv-col-title{
+  font-size: 13px;
+  color: #666;
+  margin-bottom: 6px;
+  text-align: left;
+}
+
+#radarValues .rv-list{
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+#radarValues .rv-list li{
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px dashed #f0f0f0;
+}
+
+#radarValues .rv-list li:last-child{
+  border-bottom: none;
+}
+
+/* 窄到放不下两栏时自动变1栏 */
+@media (max-width: 900px){
+  #radarValues .rv-two-col{
+    grid-template-columns: 1fr;
   }
-  
-  .container {
-    max-width: 1800px;
-    margin: 0 auto;
-  }
-  
-  .layout-wrapper {
-    display: flex;
-    gap: 20px;
-  }
-  
-  .map-section {
-    flex: 1;
-  }
-  
-  .charts-section {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-  }
-  
-  /* t-SNE specific styles */
-  #tsne-chart {
-    display: flex;
-    justify-content: center;
-    width: 100%;
-    /* height: 600px;  Let JS control height or set min-height */
-  }
-  
-  .tsne-tooltip {
-    position: absolute;
-    text-align: left;
-    padding: 10px;
-    font: 12px sans-serif;
-    background: rgba(255, 255, 255, 0.95);
-    border: 1px solid #ccc;
-    border-radius: 4px;
-    pointer-events: none;
-    box-shadow: 0 2px 5px rgba(0,0,0,0.2);
-    max-width: 300px;
-    z-index: 10;
-    transition: opacity 0.2s;
-  }
-  
-  .tsne-tooltip h3 {
-    margin: 0 0 5px 0;
-    font-size: 14px;
-    color: #2c3e50;
-    border-bottom: 1px solid #eee;
-  }
-  
-  .charts {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-  }
-  
-  .chart-container {
-    background: white;
-    padding: 15px;
-    border-radius: 8px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-    width: 100%;
-    box-sizing: border-box;
-  }
-  
-  #mainChart {
-    width: 100%;
-    height: 800px;
-  }
-  
-  #radarChart {
-    width: 100%;
-    height: 500px;
-  }
-  
-  h1, h2, h3, h4, h5, h6 {
-    margin-top: 0;
-    text-align: center;
-  }
-  
-  .mode-switch {
-    font-size: 16px;
-    margin-bottom: 15px;
-  }
-  
-  .radar-wrap {
-    display: flex;
-    gap: 16px;
-    align-items: flex-start;
-  }
-  
-  #radarValues {
-    min-width: 240px;
-    max-width: 320px;
-    padding: 12px;
-    border-radius: 6px;
-    background: #ffffff;
-    box-shadow: 0 1px 6px rgba(0,0,0,0.06);
-    font-size: 14px;
-    color: #333;
-  }
-  
-  #radarValues h3 {
-    margin: 0 0 8px 0;
-    font-size: 15px;
-  }
-  
-  #radarValues ul {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-  }
-  
-  #radarValues li {
-    display: flex;
-    justify-content: space-between;
-    padding: 6px 0;
-    border-bottom: 1px dashed #f0f0f0;
-  }
-  
-  #radarValues li:last-child {
-    border-bottom: none;
 }

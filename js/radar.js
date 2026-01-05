@@ -15,7 +15,8 @@ window.showRadar = function(row) {
       },
       radar: {
         indicator: window.radarIndicator,
-        name: { textStyle: { fontSize: 13 } }
+        name: { textStyle: { fontSize: 13 } },
+        center: ['50%', '60%']
       },
       series: [{
         type: 'radar',
@@ -32,9 +33,9 @@ window.showRadar = function(row) {
     (function updateRadarValues() {
       const container = document.getElementById('radarValues');
       if (!container) return;
-  
+    
       const formatNumber = window.formatNumber;
-  
+    
       const basicFields = [
         { label: '省份', key: '省份' },
         { label: '博物馆名称', key: '博物馆名称' },
@@ -42,26 +43,34 @@ window.showRadar = function(row) {
         { label: '质量等级', key: '质量等级' },
         { label: '是否免费开放', key: '是否免费开放' }
       ];
-  
+    
       const basicHtml = basicFields.map(f => {
         const val = (row[f.key] === undefined || row[f.key] === null || row[f.key] === '') ? '无' : String(row[f.key]);
         return `<li><span style="color:#666;">${f.label}</span><strong style="margin-left:8px;">${val}</strong></li>`;
       }).join('');
-  
-      const indicatorHtml = window.indicators.map((ind, i) => {
+    
+      // 右栏：取 indicatorHtml 的“后五行” => 从指标里取前 5 条展示
+      const indicatorTop5Html = window.indicators.slice(0, 5).map((ind) => {
         const m = ind.key.match(/（(.+?)）/);
         const unit = m ? m[1] : '';
         const raw = row[ind.key];
         return `<li><span>${ind.name}${unit ? '（' + unit + '）' : ''}</span><strong>${formatNumber(raw)}</strong></li>`;
       }).join('');
-  
+    
       container.innerHTML = `
-        <ul style="padding:0;margin:0 0 8px 0;list-style:none;">
-          ${basicHtml}
-        </ul>
-        <ul style="padding:0;margin:0;list-style:none;border-top:1px dashed #f0f0f0;padding-top:8px;">
-          ${indicatorHtml}
-        </ul>
+        <div class="rv-two-col">
+          <div class="rv-col">
+            <ul class="rv-list">
+              ${basicHtml}
+            </ul>
+          </div>
+    
+          <div class="rv-col">
+            <ul class="rv-list">
+              ${indicatorTop5Html}
+            </ul>
+          </div>
+        </div>
       `;
     })();
 };

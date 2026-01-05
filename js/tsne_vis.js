@@ -11,14 +11,22 @@ window.initTsneVis = function() {
         svg: null,
         xScale: null,
         yScale: null,
-        colorScale: d3.scaleOrdinal(d3.schemeCategory10)
+        colorScale: d3.scaleOrdinal(d3.schemeCategory10),
+        colorAttribute: '质量等级'
     };
+
+    // Add event listeners for radio buttons
+    d3.selectAll('input[name="tsneColor"]').on("change", function() {
+        window.__tsneState.colorAttribute = this.value;
+        render();
+    });
 
     /**
      * 根据容器大小绘制/重绘
      */
     function render() {
         const m = window.__tsneState.margin;
+        const colorAttribute = window.__tsneState.colorAttribute;
 
         // 取当前容器尺寸
         const containerWidth = container.clientWidth;
@@ -43,18 +51,6 @@ window.initTsneVis = function() {
             .attr("width", width + m.left + m.right)
             .attr("height", height + m.top + m.bottom);
 
-        // 背景点击清空选择
-        svgRoot.append("rect")
-            .attr("width", width + m.left + m.right)
-            .attr("height", height + m.top + m.bottom)
-            .style("fill", "transparent")
-            .on("click", function() {
-                window.actions.setMuseum(null);
-            });
-
-        const svg = svgRoot.append("g")
-            .attr("transform", `translate(${m.left},${m.top})`);
-
         // Scales
         const xExtent = d3.extent(data, d => d.tsne_x);
         const yExtent = d3.extent(data, d => d.tsne_y);
@@ -70,20 +66,53 @@ window.initTsneVis = function() {
             .domain([yExtent[0] - yPadding, yExtent[1] + yPadding])
             .range([height, 0]);
 
-        const colorScale = window.__tsneState.colorScale;
+        const uniqueValues = [...new Set(data.map(d => d[colorAttribute]))].filter(d => d !== undefined && d !== null && d !== "").sort();
+        const colorScale = window.__tsneState.colorScale.domain(uniqueValues);
+
+        // Zoom behavior
+        const zoom = d3.zoom()
+            .scaleExtent([0.5, 20])
+            .extent([[0, 0], [width, height]])
+            .on("zoom", zoomed);
+
+        svgRoot.call(zoom)
+               .on("dblclick.zoom", null);
+
+        // Clip path
+        svgRoot.append("defs").append("clipPath")
+            .attr("id", "tsne-clip")
+            .append("rect")
+            .attr("width", width)
+            .attr("height", height);
+
+        const mainGroup = svgRoot.append("g")
+            .attr("transform", `translate(${m.left},${m.top})`);
+
+        // 背景点击清空选择
+        mainGroup.append("rect")
+            .attr("width", width)
+            .attr("height", height)
+            .style("fill", "transparent")
+            .on("click", function() {
+                window.actions.setMuseum(null);
+            });
 
         // Axes
-        svg.append("g")
+        const xAxisG = mainGroup.append("g")
             .attr("class", "axis")
             .attr("transform", `translate(0,${height})`)
             .call(d3.axisBottom(xScale));
 
-        svg.append("g")
+        const yAxisG = mainGroup.append("g")
             .attr("class", "axis")
             .call(d3.axisLeft(yScale));
 
+        // Points Group (clipped)
+        const pointsG = mainGroup.append("g")
+            .attr("clip-path", "url(#tsne-clip)");
+
         // Points
-        svg.selectAll(".dot")
+        const circles = pointsG.selectAll(".dot")
             .data(data, d => d['总序'])
             .enter().append("circle")
             .attr("class", "dot")
@@ -91,7 +120,7 @@ window.initTsneVis = function() {
             .attr("r", 3.5)
             .attr("cx", d => xScale(d.tsne_x))
             .attr("cy", d => yScale(d.tsne_y))
-            .style("fill", d => colorScale(d['质量等级']))
+            .style("fill", d => colorScale(d[colorAttribute]))
             .style("opacity", 0.7)
             .style("cursor", "pointer")
             .on("click", function(event, d) {
@@ -106,10 +135,8 @@ window.initTsneVis = function() {
             });
 
         // Legend（位置依赖 width，resize 必须重算）
-        const qualityLevels = [...new Set(data.map(d => d['质量等级']))].sort();
-
-        const legend = svg.selectAll(".legend")
-            .data(qualityLevels)
+        const legend = mainGroup.selectAll(".legend")
+            .data(uniqueValues)
             .enter().append("g")
             .attr("class", "legend")
             .attr("transform", (d, i) => `translate(0,${i * 20})`);
@@ -127,9 +154,21 @@ window.initTsneVis = function() {
             .style("text-anchor", "end")
             .text(d => d);
 
+        function zoomed({transform}) {
+            const newX = transform.rescaleX(xScale);
+            const newY = transform.rescaleY(yScale);
+
+            xAxisG.call(d3.axisBottom(newX));
+            yAxisG.call(d3.axisLeft(newY));
+
+            circles
+                .attr("cx", d => newX(d.tsne_x))
+                .attr("cy", d => newY(d.tsne_y));
+        }
+
         // 把最新的引用和比例尺存回 state（供 updateVisualization 使用）
         window.__tsneState.svgRoot = svgRoot;
-        window.__tsneState.svg = svg;
+        window.__tsneState.svg = pointsG; // Note: updateVisualization selects .dot from this
         window.__tsneState.xScale = xScale;
         window.__tsneState.yScale = yScale;
 
@@ -138,7 +177,7 @@ window.initTsneVis = function() {
             const selectedId = window.appState.selectedMuseum ? window.appState.selectedMuseum['总序'] : null;
             const selectedProv = window.appState.selectedProvince;
 
-            svg.selectAll(".dot").each(function(d) {
+            pointsG.selectAll(".dot").each(function(d) {
                 const isSelected = selectedId == d['总序'];
                 const isInProvince = selectedProv && window.normalizeProvince(d['省份']) === selectedProv;
 

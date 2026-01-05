@@ -15,8 +15,8 @@ window.indicators = [
 ];
 
 // 各自独立的选择状态
-window.selectedIndicatorsBar = [window.indicators[4]];
-window.selectedIndicatorsScatterOrdered = [window.indicators[3], window.indicators[4]];
+window.selectedIndicatorsBar = [...window.indicators];
+window.selectedIndicatorsScatterOrdered = [window.indicators[0], window.indicators[4]];
 window.currentMode = 'bar';
 
 window.radarIndicator = window.indicators.map(ind => ({

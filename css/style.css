@@ -2,14 +2,14 @@ body {
   font-family: Arial, sans-serif;
   margin: 0;
   padding: 10px;
-  background: #f7f9fc;
+  background: #ededf5;
 }
 
 .topbar {
   width: 100%;
   background: #2b6a86; /* 近似截图的蓝色 */
   color: #fff;
-  border-bottom: 20px solid rgba(255, 255, 255);
+  border-bottom: 20px solid rgba(237, 237, 245);
 }
 
 .topbar__inner {

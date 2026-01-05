@@ -73,6 +73,7 @@ window.loadData = function() {
         if (typeof window.initCharts === 'function') window.initCharts();
         if (typeof window.setupModeSwitch === 'function') window.setupModeSwitch();
         if (typeof window.initTsneVis === 'function') window.initTsneVis();
+        if (typeof window.initSearch === 'function') window.initSearch();
     }).catch(err => {
         console.error('数据加载失败:', err);
     });

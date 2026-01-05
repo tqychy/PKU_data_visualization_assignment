@@ -7,6 +7,7 @@
       base + 'radar.js',
       base + 'charts.js',
       base + 'tsne_vis.js',
+      base + 'search.js',
       base + 'data.js'
     ];
   

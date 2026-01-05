@@ -1,8 +1,41 @@
 body {
   font-family: Arial, sans-serif;
   margin: 0;
-  padding: 20px;
+  padding: 10px;
   background: #f7f9fc;
+}
+
+.topbar {
+  width: 100%;
+  background: #2b6a86; /* 近似截图的蓝色 */
+  color: #fff;
+  border-bottom: 20px solid rgba(255, 255, 255);
+}
+
+.topbar__inner {
+  max-width: none;   /* 原来是 1200px */
+  width: 100%;
+  margin: 0;
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+}
+
+.topbar__left {
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  line-height: 1.1;
+}
+
+.topbar__right {
+  text-align: right;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  opacity: 0.95;
 }
 
 .container {

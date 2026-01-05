@@ -45,6 +45,23 @@ window.bindAutoResize = function(domOrId, echartsInstance, onResize) {
   doResize();
 };
 
+// 地图指标（默认人均）
+window.mapMetric = window.mapMetric || 'perCapita';
+
+// 绑定地图指标切换
+window.setupMapMetricSwitch = function() {
+  const radios = document.querySelectorAll('input[name="mapMetric"]');
+  if (!radios || !radios.length) return;
+
+  radios.forEach(r => {
+    r.addEventListener('change', function() {
+      window.mapMetric = this.value; // 'perCapita' | 'count'
+      window.updateChinaMap();
+      if (typeof window.updateChinaMapState === 'function') window.updateChinaMapState();
+    });
+  });
+};
+
 window.initCharts = function() {
     if (!window.mainChart) {
       window.mainChart = echarts.init(document.getElementById('mainChart'));
@@ -68,6 +85,7 @@ window.initCharts = function() {
 
     window.updateMainChart();
     window.updateChinaMap();
+    window.setupMapMetricSwitch();
   
     window.mainChart.on('legendselectchanged', function(params) {
       if (window.currentMode === 'bar') {
@@ -125,30 +143,68 @@ window.initCharts = function() {
 
   // ==================== 中国地图 ====================
   window.updateChinaMap = function() {
+    // 防御：provinceStats 未准备好时不画
+    if (!window.provinceStats || !window.provinceStats.length) return;
+  
+    const metric = window.mapMetric || 'perCapita';
+    const isPerCapita = metric === 'perCapita';
+  
+    // 根据选择生成实际用于绘制的数据：
+    // - 人均：沿用原先 value（每百万人拥有博物馆）
+    // - 总数：用 count 作为 value
+    const mapData = window.provinceStats.map(s => ({
+      name: s.name,
+      value: isPerCapita ? s.value : (s.count ?? 0),
+      count: s.count,
+      population: s.population
+    }));
+  
+    const maxVal = Math.max(...mapData.map(s => (isFinite(s.value) ? s.value : 0)), 0);
+  
     const option = {
       tooltip: {
         trigger: 'item',
         formatter: function(params) {
-          if (params.data) {
-            return `${params.name}<br/>每百万人拥有博物馆: ${params.value.toFixed(2)}<br/>博物馆总数: ${params.data.count}<br/>人口: ${params.data.population}万人`;
-          }
-          return params.name;
+          if (!params.data) return params.name;
+  
+          const d = params.data;
+          const perCapitaText = (typeof window.provinceStats?.[0]?.value === 'number')
+            ? `每百万人拥有博物馆: ${Number(window.provinceStats.find(x => x.name === d.name)?.value ?? d.value).toFixed(2)}`
+            : `人均博物馆数量: ${Number(d.value).toFixed(2)}`;
+  
+          const mainLine = isPerCapita
+            ? `每百万人拥有博物馆: ${Number(d.value).toFixed(2)}`
+            : `博物馆总数: ${Number(d.value).toFixed(0)}`;
+  
+          // 统一补充信息
+          const lines = [
+            `${params.name}`,
+            mainLine,
+            `博物馆总数: ${d.count ?? '-'}`,
+            `人口: ${d.population ?? '-'}万人`
+          ];
+  
+          // 若你希望在人均模式额外显示一行“总数”，上面已包含
+          // 若你希望总数模式也显示人均，可取消注释下一行（需要 value 人均可得）
+          // if (!isPerCapita) lines.splice(2, 0, perCapitaText);
+  
+          return lines.join('<br/>');
         }
       },
       visualMap: {
         min: 0,
-        max: Math.max(...window.provinceStats.map(s => s.value)),
+        max: maxVal,
         left: 'left',
         top: 'bottom',
         text: ['高', '低'],
         calculable: true,
         inRange: {
-          color: ["#ffe5e5", "#ffb3b3", "#ff6b6b", "#e60000", "#7a0000"]
+          color: ["#e6f2ff", "#b3d9ff", "#66b3ff", "#1f78ff", "#003d99"]
         }
       },
       series: [
         {
-          name: '人均博物馆数量',
+          name: isPerCapita ? '人均博物馆数量' : '博物馆数量',
           type: 'map',
           map: 'china',
           roam: true,
@@ -156,7 +212,7 @@ window.initCharts = function() {
             label: { show: true },
             itemStyle: { areaColor: '#f2d643' }
           },
-          data: window.provinceStats,
+          data: mapData,
           selectedMode: 'single',
           select: {
             itemStyle: { areaColor: '#f2d643' }
@@ -164,9 +220,9 @@ window.initCharts = function() {
         }
       ]
     };
-
+  
     window.chinaMap.setOption(option);
-
+  
     window.chinaMap.off('click');
     window.chinaMap.on('click', function(params) {
       const province = params.name;

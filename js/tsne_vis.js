@@ -83,7 +83,7 @@ window.initTsneVis = function() {
         } else if (colorAttribute === '性质') {
             const colorMap = {
                 '非国有博物馆': '#1f77b4', // 蓝色
-                '其他行业博物馆': '#2ca02c', // 绿色
+                '其他行业国有博物馆': '#2ca02c', // 绿色
                 '文化文物系统国有博物馆': '#d62728' // 红色
             };
             colorScale = d3.scaleOrdinal()

@@ -67,7 +67,39 @@ window.initTsneVis = function() {
             .range([height, 0]);
 
         const uniqueValues = [...new Set(data.map(d => d[colorAttribute]))].filter(d => d !== undefined && d !== null && d !== "").sort();
-        const colorScale = window.__tsneState.colorScale.domain(uniqueValues);
+        
+        // 自定义颜色映射逻辑
+        let colorScale;
+        if (colorAttribute === '质量等级') {
+            const colorMap = {
+                '一级': '#d62728', // 红色
+                '二级': '#ff7f0e', // 橙色
+                '三级': '#2ca02c', // 绿色
+                '未定级': '#1f77b4' // 蓝色
+            };
+            colorScale = d3.scaleOrdinal()
+                .domain(uniqueValues)
+                .range(uniqueValues.map(v => colorMap[v] || '#999'));
+        } else if (colorAttribute === '性质') {
+            const colorMap = {
+                '非国有博物馆': '#1f77b4', // 蓝色
+                '其他行业国有博物馆': '#2ca02c', // 绿色
+                '文物行政部门所属博物馆': '#d62728' // 红色
+            };
+            colorScale = d3.scaleOrdinal()
+                .domain(uniqueValues)
+                .range(uniqueValues.map(v => colorMap[v] || '#999'));
+        } else if (colorAttribute === '是否免费开放') {
+            const colorMap = {
+                '是': '#1f77b4', // 蓝色
+                '否': '#d62728'  // 红色
+            };
+            colorScale = d3.scaleOrdinal()
+                .domain(uniqueValues)
+                .range(uniqueValues.map(v => colorMap[v] || '#999'));
+        } else {
+            colorScale = window.__tsneState.colorScale.domain(uniqueValues);
+        }
 
         // Zoom behavior
         const zoom = d3.zoom()

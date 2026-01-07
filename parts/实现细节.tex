@@ -1,9 +1,69 @@
-\section{实现细节}
+\section{项目实现细节}
+
+本项目基于 Web 前端技术栈（HTML/CSS/JavaScript）构建，核心可视化逻辑主要依赖 D3.js 库实现。数据层通过预处理的 CSV 和 GeoJSON 文件进行静态加载。以下将从博物馆分布、排名、离群值及特征降维四个维度详细阐述系统的实现细节。
 
 \subsection{博物馆分布情况分析}
 
+为了直观展示全国博物馆的地理空间分布差异，系统采用了基于 GeoJSON 的等值区域图（Choropleth Map）作为核心可视化形式。
+
+\begin{enumerate}
+    \item \textbf{地理数据渲染}：
+    通过读取 \texttt{datasets/中华人民共和国.geojson} 文件，获取各省份的地理边界坐标。利用 D3.js 的 \texttt{d3.geoMercator()} 投影函数将经纬度坐标映射为屏幕像素坐标，并使用 \texttt{d3.geoPath()} 生成 SVG 路径，从而在画布上绘制出中国地图的轮廓。
+    
+    \item \textbf{数据映射与视觉编码}：
+    系统加载 \texttt{datasets/museums\_dedup.csv} 数据，按省份对博物馆数量进行聚合统计。为了消除各省人口基数差异带来的偏差，引入了 \texttt{datasets/province\_population.csv} 数据，计算“每百万人拥有的博物馆数量”作为密度指标。
+    
+    颜色编码采用线性插值色阶（Sequential Color Scale），将统计数值映射为颜色深浅。数值越高，省份区块的填充颜色越深，从而直观反映出博物馆资源的聚集区域。
+    
+    \item \textbf{交互设计}：
+    地图模块集成了悬停（Hover）交互。当鼠标悬停在特定省份时，系统会高亮显示该区域边界，并弹出提示框（Tooltip），显示该省份的名称、博物馆总量及人均拥有量等详细数据。
+\end{enumerate}
+
 \subsection{博物馆排名分析}
+
+为了识别在藏品数量、年访问量、展厅面积等关键指标上表现突出的博物馆，系统实现了基于动态排序的条形图（Bar Chart）可视化。
+
+\begin{enumerate}
+    \item \textbf{数据处理与排序}：
+    在 \texttt{js/charts.js} 中，系统维护了一个全量博物馆的数据对象数组。根据用户选择的排序键（如“藏品件数/套”、“参观人数”等），利用 JavaScript 的 \texttt{Array.prototype.sort()} 方法对数据进行实时降序排列，并截取前 $N$（通常为 Top 10 或 Top 20）条记录作为可视化输入。
+    
+    \item \textbf{图形绘制}：
+    利用 SVG 的 \texttt{<rect>} 元素绘制条形，条形的长度通过 \texttt{d3.scaleLinear()} 线性比例尺与具体数值绑定。为了适应不同数量级的指标（如藏品数可能达百万级，而建筑面积为万级），比例尺的定义域（Domain）会根据当前指标的最大值动态更新。
+    
+    \item \textbf{联动机制}：
+    排名图表与地图及详情视图保持联动。点击条形图中的某一博物馆，会触发全局事件，高亮地图上的对应位置，并在侧边栏展示该博物馆的详细画像。
+\end{enumerate}
 
 \subsection{博物馆离群值分析}
 
+针对单个博物馆在同类群体中的相对位置及特征偏向，本项目采用了雷达图（Radar Chart）进行多维特征对比分析，代码逻辑主要位于 \texttt{js/radar.js} 中。
+
+\begin{enumerate}
+    \item \textbf{维度选择与归一化}：
+    选取了“藏品数量”、“年访问量”、“从业人员数”、“展厅面积”等关键量化指标作为雷达图的轴。由于各维度量纲不一致，系统首先对全量数据进行 Min-Max 归一化处理，将所有指标映射到 $[0, 1]$ 区间。
+    
+    \item \textbf{平均值与离群点对比}：
+    雷达图中绘制了两层多边形：
+    \begin{itemize}
+        \item \textbf{基准层（平均值）}：计算全国或选定省份内所有博物馆在各维度上的平均得分，形成一个参考多边形，代表“平均水平”。
+        \item \textbf{目标层（当前对象）}：绘制用户当前选中的特定博物馆的特征多边形。
+    \end{itemize}
+    
+    \item \textbf{离群特征识别}：
+    通过观察目标层多边形顶点相对于基准层的偏移程度，用户可以直观地识别该博物馆的“离群”特征。例如，若某博物馆在“藏品数量”轴上的顶点远超平均值多边形，但在“从业人员”轴上低于平均值，则反映了其“藏品丰富但人力资源相对紧缺”的离群特征。
+\end{enumerate}
+
 \subsection{博物馆量化特征降维分析}
+
+为了探索博物馆在高维特征空间中的聚类模式，项目使用了 t-SNE（t-Distributed Stochastic Neighbor Embedding）算法进行降维，并通过散点图进行可视化，相关逻辑主要在 \texttt{js/tsne\_vis.js} 中实现。
+
+\begin{enumerate}
+    \item \textbf{后端数据预处理}：
+    由于 t-SNE 计算量较大，项目采用 Python 脚本对原始数据进行离线处理。选取博物馆的多个数值型特征（如藏品、面积、人员经费等），构建高维特征向量，运行 t-SNE 算法将其压缩至 2 维平面坐标 $(x, y)$，并将结果保存为 CSV 文件。
+    
+    \item \textbf{前端可视化渲染}：
+    Web 端通过 \texttt{d3.csv} 加载预计算的坐标数据。利用 D3 的散点图生成器，将每个博物馆渲染为一个圆点。
+    
+    \item \textbf{聚类编码}：
+    散点图中点的颜色用于编码类别信息（如博物馆等级或所属省份）。通过观察点的聚集情况，可以发现特征相似的博物馆群体。通过 \texttt{d3-zoom} 行为，用户可以对散点图进行缩放和平移，以观察局部密集的簇结构。
+\end{enumerate}
